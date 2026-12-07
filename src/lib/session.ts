@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { dropEmptyDefaultStore } from './actions'
+import { dropDefaultPantry } from './pantry'
 import { clearLocalData, getMeta, setMeta } from './db'
 import { supabase } from './supabase'
 import { enqueueAll, startSync, stopSync } from './sync'
@@ -50,6 +51,7 @@ async function adopt(session: Session | null) {
     await setMeta('owner', uid)
     if (!owner || owner === 'local') {
       await dropEmptyDefaultStore()
+      await dropDefaultPantry()
       await enqueueAll()
     }
   }

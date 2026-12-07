@@ -4,7 +4,7 @@ import { addAmounts, formatIngredientParts, scaleAmount, formatAmount } from './
 import { parseDraft, parseRecipe } from './recipeParser'
 import { recipeToText } from './recipeText'
 import { guessKind } from './aisles'
-import { findDurations, inflect, parseDuration, productKey } from './text'
+import { findDurations, inflect, parseDuration, productKey, productMatcher } from './text'
 import type { Recipe } from './types'
 
 const ing = (s: string) => {
@@ -296,5 +296,28 @@ describe('recettes', () => {
     const titre = parseDraft('# Pâtes au pesto\nPour 2 personnes\n\n## Ingrédients\n\n## Étapes')
     expect(titre.title).toBe('Pâtes au pesto')
     expect(titre.servings).toBe(2)
+  })
+})
+
+describe('produits toujours à la maison', () => {
+  const atHome = productMatcher(['Sel', 'Poivre', "Huile d'olive", 'Farine', 'Épices', 'Paprika'])
+
+  it('reconnaît un produit de la liste, même dans un nom plus long', () => {
+    for (const s of [
+      '1 pincée de sel',
+      'Sel et poivre',
+      'gros sel',
+      'poivre du moulin',
+      "2 c. à soupe d'huile d'olive",
+      '200 g de farine',
+      '1 c. à café de paprika fumé',
+      'mélange 4 épices',
+    ])
+      expect(atHome(parseIngredient(s).name), s).toBe(true)
+  })
+
+  it('ne confond pas des produits voisins', () => {
+    for (const s of ['2 poivrons', 'huile de tournesol', "selle d'agneau", '1 oignon', '50 g de sucre'])
+      expect(atHome(parseIngredient(s).name), s).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import type { Collection, ListItem, Meal, ProductAisle, Recipe, RecordMap, Store } from './types'
+import type { Collection, ListItem, Meal, PantryItem, ProductAisle, Recipe, RecordMap, Store } from './types'
 
 export interface OutboxEntry {
   key: string
@@ -26,6 +26,7 @@ class MijoteDB extends Dexie {
   declare listItems: Table<ListItem, string>
   declare meals: Table<Meal, string>
   declare productAisles: Table<ProductAisle, string>
+  declare pantry: Table<PantryItem, string>
   declare outbox: Table<OutboxEntry, string>
   declare photos: Table<PhotoRow, string>
   declare meta: Table<MetaRow, string>
@@ -42,6 +43,15 @@ class MijoteDB extends Dexie {
       photos: 'id, uploaded',
       meta: 'key',
     })
+    this.version(2)
+      .stores({ pantry: 'id' })
+      .upgrade(async (tx) => {
+        // L'ancienne version passait sur ce qu'elle ne connaissait pas : on relit tout le compte.
+        await tx
+          .table('meta')
+          .filter((r: MetaRow) => r.key.startsWith('cursor:'))
+          .delete()
+      })
   }
 }
 
@@ -74,4 +84,7 @@ export const live = {
   allItems: () => db.listItems.filter(alive).toArray(),
   meals: (weekStart: string) => db.meals.where('weekStart').equals(weekStart).filter(alive).toArray(),
   productAisles: () => db.productAisles.filter(alive).toArray(),
+  /** Le repère « liste de départ déjà posée » n'a pas de nom : il n'apparaît nulle part. */
+  pantry: async () =>
+    (await db.pantry.filter((p) => alive(p) && !!p.name).toArray()).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
 }

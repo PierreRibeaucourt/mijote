@@ -107,6 +107,21 @@ export function CheckCircle({ checked, size = 24 }: { checked: boolean; size?: n
   )
 }
 
+/** « Tout cocher » et « Tout décocher », au-dessus d'une liste à cocher. */
+export function CheckAll({ count, total, onChange }: { count: number; total: number; onChange: (on: boolean) => void }) {
+  const link = 'h-9 text-[15px] text-ink-2 transition-colors hover:text-ink disabled:text-ink-3 disabled:opacity-60'
+  return (
+    <div className="flex items-center gap-4">
+      <button type="button" className={link} disabled={count >= total} onClick={() => onChange(true)}>
+        Tout cocher
+      </button>
+      <button type="button" className={link} disabled={count === 0} onClick={() => onChange(false)}>
+        Tout décocher
+      </button>
+    </div>
+  )
+}
+
 /** Un trait traverse le texte de gauche à droite quand la ligne est cochée. */
 export function Strike({ on, children, className }: { on: boolean; children: ReactNode; className?: string }) {
   return (

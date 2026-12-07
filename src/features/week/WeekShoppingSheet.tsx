@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Sheet } from '../../components/Sheet'
 import { flyTo } from '../../components/effects'
 import { toast } from '../../components/toast'
-import { Button, CheckCircle, Overline, cx } from '../../components/ui'
+import { Button, CheckAll, CheckCircle, Overline, cx } from '../../components/ui'
 import { addToList, recipeEntries, type ListEntry } from '../../lib/actions'
 import { dayName } from '../../lib/dates'
 import { live } from '../../lib/db'
 import { buzz, softTick } from '../../lib/feedback'
+import { pantryMatcher } from '../../lib/pantry'
 import { getPrefs, setPref } from '../../lib/prefs'
 import { navigate } from '../../lib/router'
 import { SLOT_LABEL, type Meal, type Recipe } from '../../lib/types'
@@ -37,10 +38,24 @@ export function WeekShoppingSheet({
     () => planned.flatMap((m) => recipes.get(m.recipeId!)!.ingredientGroups.flatMap((g) => g.items.map((i) => key(m, i.id)))),
     [planned, recipes],
   )
+  // Ce qu'on a toujours à la maison n'est pas coché d'office.
+  const pantry = useLiveQuery(live.pantry)
+  const defaultKey = useMemo(() => {
+    if (!pantry) return undefined
+    const atHome = pantryMatcher(pantry)
+    return planned
+      .flatMap((m) =>
+        recipes
+          .get(m.recipeId!)!
+          .ingredientGroups.flatMap((g) => g.items.filter((i) => !atHome(i.name)).map((i) => key(m, i.id))),
+      )
+      .join('|')
+  }, [planned, recipes, pantry])
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  // Comparée par sa valeur : une relecture de la base ne doit pas défaire ce qu'on a coché.
   useEffect(() => {
-    if (open) setSelected(new Set(allKeys))
-  }, [open, allKeys])
+    if (open && defaultKey !== undefined) setSelected(new Set(defaultKey ? defaultKey.split('|') : []))
+  }, [open, defaultKey])
 
   const stores = useLiveQuery(live.stores, [], [])
   const [storeId, setStoreId] = useState(getPrefs().lastStoreId)
@@ -94,6 +109,16 @@ export function WeekShoppingSheet({
         </div>
       }
     >
+      <div className="-mt-2 mb-3 flex justify-end">
+        <CheckAll
+          count={selected.size}
+          total={allKeys.length}
+          onChange={(on) => {
+            setSelected(new Set(on ? allKeys : []))
+            softTick()
+          }}
+        />
+      </div>
       {planned.map((m) => {
         const r = recipes.get(m.recipeId!)!
         const servings = m.servings ?? r.servings

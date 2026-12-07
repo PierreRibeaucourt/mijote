@@ -33,6 +33,18 @@ export function productKey(name: string): string {
   return keyWords(name).join(' ')
 }
 
+/**
+ * Un des produits nommés se retrouve-t-il dans ce nom ? Un produit compte aussi dans
+ * un nom plus long : « sel » dans « gros sel », « poivre » dans « poivre du moulin ».
+ */
+export function productMatcher(names: string[]): (name: string) => boolean {
+  const keys = names.map(productKey).filter(Boolean)
+  return (name) => {
+    const k = ` ${productKey(name)} `
+    return keys.some((p) => k.includes(` ${p} `))
+  }
+}
+
 /** « de farine », « d'huile ». */
 export function withDe(name: string): string {
   const n = name.trim()

@@ -1,6 +1,7 @@
 import { liveQuery, type Observable } from 'dexie'
 import { useObservable } from 'dexie-react-hooks'
 import { useSyncExternalStore } from 'react'
+import { db } from './db'
 
 /**
  * Une fenêtre cachée ne touche plus à la base locale.
@@ -21,6 +22,9 @@ const listeners = new Set<() => void>()
 function set(value: boolean) {
   if (value === awake) return
   awake = value
+  // Endormie, la fenêtre lâche aussi la base : rien ne la retient, pas même une mise à niveau
+  // de la base par une version plus récente de l'app. La prochaine lecture la rouvre.
+  if (!value) db.close({ disableAutoOpen: false })
   listeners.forEach((l) => l())
 }
 

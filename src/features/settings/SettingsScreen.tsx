@@ -1,6 +1,6 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import { useLiveQuery } from '../../lib/awake'
-import { ArrowLeft, ChevronRight, Download, LogOut, Plus, RefreshCw, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, LogOut, Plus, RefreshCw, Upload, X } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { Header, useSyncStatus } from '../../components/Shell'
 import { SortableRows } from '../../components/SortableRows'
@@ -10,6 +10,7 @@ import { createStore, reorderStores } from '../../lib/actions'
 import { put } from '../../lib/data'
 import { coll, live } from '../../lib/db'
 import { isAndroid, isStandalone, promptInstall, useInstall } from '../../lib/install'
+import { addToPantry, removeFromPantry } from '../../lib/pantry'
 import { setPref, usePrefs } from '../../lib/prefs'
 import { goBack, navigate } from '../../lib/router'
 import { signOut, syncAvailable, useAuth } from '../../lib/session'
@@ -53,6 +54,8 @@ export function SettingsScreen() {
   const [editing, setEditing] = useState<Store | null>(null)
   const [confirmOut, setConfirmOut] = useState(false)
   const [newStore, setNewStore] = useState('')
+  const pantry = useLiveQuery(live.pantry, [], [])
+  const [newPantry, setNewPantry] = useState('')
   const file = useRef<HTMLInputElement>(null)
 
   const exportData = async () => {
@@ -164,6 +167,44 @@ export function SettingsScreen() {
           >
             <Input value={newStore} onChange={(e) => setNewStore(e.target.value)} placeholder="Nouveau magasin" />
             <Button type="submit" disabled={!newStore.trim()} icon={<Plus size={17} />}>
+              Ajouter
+            </Button>
+          </form>
+        </Section>
+
+        <Section title="Toujours à la maison">
+          <p className="mb-4 text-[15px] leading-relaxed text-ink-2">
+            Quand tu ajoutes une recette aux courses, ces produits ne sont pas cochés d’office. Tu peux toujours les cocher.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {pantry.map((p) => (
+              <span key={p.id} className="inline-flex h-9 items-center gap-0.5 rounded-full bg-sunken pr-1 pl-3.5 text-[15px]">
+                {p.name}
+                <button
+                  type="button"
+                  aria-label={`Retirer ${p.name}`}
+                  className="grid size-7 place-items-center rounded-full text-ink-3 transition-colors hover:bg-line hover:text-ink"
+                  onClick={async () => {
+                    await removeFromPantry(p)
+                    toast(`${p.name} retiré`, { label: 'Annuler', run: () => void addToPantry(p.name) })
+                  }}
+                >
+                  <X size={15} strokeWidth={2} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!newPantry.trim()) return
+              await addToPantry(newPantry)
+              setNewPantry('')
+            }}
+          >
+            <Input value={newPantry} onChange={(e) => setNewPantry(e.target.value)} placeholder="Ajouter un produit" />
+            <Button type="submit" disabled={!newPantry.trim()} icon={<Plus size={17} />}>
               Ajouter
             </Button>
           </form>

@@ -14,14 +14,14 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { useLiveQuery } from '../../lib/awake'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Ellipsis, Eye, EyeOff, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, CheckCheck, Ellipsis, Eye, EyeOff, ListRestart, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty, Header } from '../../components/Shell'
 import { Sheet, SheetAction } from '../../components/Sheet'
 import { celebrate } from '../../components/effects'
 import { toast } from '../../components/toast'
 import { Button, CheckCircle, IconButton, Strike, cx, iconProps } from '../../components/ui'
-import { applyOrder, clearChecked, restoreItems, toggleItem, type FlatRow } from '../../lib/actions'
+import { applyOrder, checkAll, clearChecked, restoreItems, toggleItem, type FlatRow } from '../../lib/actions'
 import { live } from '../../lib/db'
 import { buzz, chord, softTick, tick } from '../../lib/feedback'
 import { useDock } from '../../lib/hooks'
@@ -114,6 +114,19 @@ export function ListScreen({ storeId }: { storeId?: string }) {
       })
   }
 
+  const onCheckAll = async (on: boolean) => {
+    if (!store) return
+    setMenu(false)
+    const before = await checkAll(store.id, on)
+    if (!before.length) return
+    softTick()
+    const n = before.length
+    toast(`${n} article${n > 1 ? 's' : ''} ${on ? 'coché' : 'décoché'}${n > 1 ? 's' : ''}`, {
+      label: 'Annuler',
+      run: () => void restoreItems(before),
+    })
+  }
+
   if (!stores || !store) return <Header title="Liste" />
 
   return (
@@ -176,6 +189,16 @@ export function ListScreen({ storeId }: { storeId?: string }) {
         >
           {prefs.hideChecked ? 'Afficher les articles cochés' : 'Cacher les articles cochés'}
         </SheetAction>
+        {done < total && (
+          <SheetAction icon={<CheckCheck {...iconProps} />} onClick={() => void onCheckAll(true)}>
+            Tout cocher
+          </SheetAction>
+        )}
+        {done > 0 && (
+          <SheetAction icon={<ListRestart {...iconProps} />} onClick={() => void onCheckAll(false)}>
+            Tout décocher
+          </SheetAction>
+        )}
         <SheetAction icon={<Trash2 {...iconProps} />} onClick={onClear} detail={done || undefined}>
           Vider les articles cochés
         </SheetAction>

@@ -6,12 +6,13 @@ import { Empty } from '../../components/Shell'
 import { Sheet, SheetAction } from '../../components/Sheet'
 import { flyTo } from '../../components/effects'
 import { toast } from '../../components/toast'
-import { Button, CheckCircle, IconButton, Overline, SectionTitle, Stepper, cx, iconProps } from '../../components/ui'
+import { Button, CheckAll, CheckCircle, IconButton, Overline, SectionTitle, Stepper, cx, iconProps } from '../../components/ui'
 import { addMeal, addToList, deleteRecipe, duplicateRecipe, recipeEntries } from '../../lib/actions'
 import { dayName, today, weekStartOf } from '../../lib/dates'
 import { db, live } from '../../lib/db'
 import { buzz, softTick } from '../../lib/feedback'
 import { usePhotoUrl } from '../../lib/hooks'
+import { pantryMatcher } from '../../lib/pantry'
 import { getPrefs, setPref } from '../../lib/prefs'
 import { recipeToText } from '../../lib/recipeText'
 import { goUp, navigate } from '../../lib/router'
@@ -42,7 +43,15 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
   const photo = usePhotoUrl(recipe.photoId)
   const [shopping, setShopping] = useState(query.get('courses') === '1')
   const allIds = useMemo(() => recipe.ingredientGroups.flatMap((g) => g.items.map((i) => i.id)), [recipe])
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(allIds))
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  // Ce qu'on a toujours à la maison n'est pas coché d'office.
+  const pantry = useLiveQuery(live.pantry)
+  const defaultIds = useMemo(() => {
+    if (!pantry) return undefined
+    const atHome = pantryMatcher(pantry)
+    return recipe.ingredientGroups.flatMap((g) => g.items.filter((i) => !atHome(i.name)).map((i) => i.id))
+  }, [recipe, pantry])
+  const defaultKey = defaultIds?.join(',')
   const [weekOpen, setWeekOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -61,9 +70,10 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
   )
   const next = [...planned].sort((a, b) => (a.date ?? '9').localeCompare(b.date ?? '9'))[0]
 
+  // Comparée par sa valeur : une relecture de la base ne doit pas défaire ce qu'on a coché.
   useEffect(() => {
-    if (shopping) setSelected(new Set(allIds))
-  }, [shopping, allIds])
+    if (shopping && defaultKey !== undefined) setSelected(new Set(defaultKey ? defaultKey.split(',') : []))
+  }, [shopping, defaultKey])
 
   useEffect(() => {
     if (query.get('courses') === '1') ingredientsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -171,7 +181,10 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
         </div>
 
         <section ref={ingredientsRef} className="mt-10 scroll-mt-20">
-          <SectionTitle>Ingrédients</SectionTitle>
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <SectionTitle>Ingrédients</SectionTitle>
+            {shopping && <CheckAll count={selected.size} total={allIds.length} onChange={(on) => toggle(allIds, on)} />}
+          </div>
           {recipe.ingredientGroups.map((g) => {
             const ids = g.items.map((i) => i.id)
             const allOn = ids.every((i) => selected.has(i))

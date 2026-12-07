@@ -1,6 +1,6 @@
-export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles'
+export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles' | 'pantry'
 
-export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles']
+export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles', 'pantry']
 
 /** Champs communs à tout ce qui se synchronise. */
 export interface BaseRecord {
@@ -107,6 +107,11 @@ export interface ProductAisle extends BaseRecord {
   usedAt: number
 }
 
+/** Produit qu'on a toujours à la maison : pas coché d'office quand on ajoute une recette aux courses. */
+export interface PantryItem extends BaseRecord {
+  name: string
+}
+
 export type Slot = 'midi' | 'gouter' | 'soir'
 
 export const SLOTS: Slot[] = ['midi', 'gouter', 'soir']
@@ -137,4 +142,5 @@ export interface RecordMap {
   listItems: ListItem
   meals: Meal
   productAisles: ProductAisle
+  pantry: PantryItem
 }

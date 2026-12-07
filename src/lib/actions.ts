@@ -1,6 +1,7 @@
 import { defaultAisles, guessAisle } from './aisles'
 import { db, live } from './db'
 import { put, remove } from './data'
+import { ensurePantry } from './pantry'
 import { addAmounts, scaleAmount } from './quantity'
 import type { ParsedRecipe } from './recipeParser'
 import { productKey, uid } from './text'
@@ -19,6 +20,7 @@ export function ensureDefaults(): Promise<void> {
     if (count === 0) {
       await put('stores', { id: uid(), name: DEFAULT_STORE, order: 0, aisles: defaultAisles(), updatedAt: 0 })
     }
+    await ensurePantry()
   })().finally(() => {
     ensuring = null
   })
@@ -188,6 +190,14 @@ export async function deleteItems(...ids: string[]) {
 /** Remet des lignes supprimées (bouton « Annuler »). */
 export async function restoreItems(items: ListItem[]) {
   await put('listItems', ...items.map((i) => ({ ...i, deleted: undefined })))
+}
+
+/** Coche ou décoche toute la liste. Renvoie les articles tels qu'ils étaient, pour « Annuler ». */
+export async function checkAll(storeId: string, on: boolean): Promise<ListItem[]> {
+  const before = (await live.items(storeId)).filter((i) => i.checked !== on)
+  const now = Date.now()
+  await put('listItems', ...before.map((i) => ({ ...i, checked: on, checkedAt: on ? now : undefined })))
+  return before
 }
 
 export async function clearChecked(storeId: string): Promise<ListItem[]> {
