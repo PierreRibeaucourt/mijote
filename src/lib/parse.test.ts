@@ -286,6 +286,25 @@ describe('recettes', () => {
     expect(parseRecipe('Bonjour, comment ça va ?')).toBeNull()
   })
 
+  it('ne range jamais l’intertitre des étapes parmi les ingrédients', () => {
+    const avec = (h: string) =>
+      parseRecipe(`Gratin\n\nIngrédients\n- 500 g de pommes de terre\n- 20 cl de crème\n${h}\n1. Éplucher.\n2. Cuire 45 min.`)!
+    for (const h of ['ETAPES', 'ÉTAPES', 'Étapes de préparation', 'ETAPES DE LA RECETTE', 'Préparation de la recette', '- ETAPES', '• Étapes', '\u200bÉTAPES']) {
+      const r = avec(h)
+      expect(r.ingredientGroups.flatMap((g) => g.items.map((i) => i.raw)), h).toEqual(['500 g de pommes de terre', '20 cl de crème'])
+      expect(r.steps.length, h).toBe(2)
+    }
+  })
+
+  it('lit une recette copiée depuis un site', () => {
+    const r = parseRecipe(
+      'Tarte aux poireaux\n\nINGRÉDIENTS\n6 personnes\n1 pâte brisée\n3 poireaux\n2 œufs\n\nÉTAPES\nÉtape 1\nÉmincer les poireaux.\nÉtape 2\nFaire fondre 15 min.\nÉtape 3\nCuire 35 min.',
+    )!
+    expect(r.servings).toBe(6)
+    expect(r.ingredientGroups[0].items.map((i) => i.raw)).toEqual(['1 pâte brisée', '3 poireaux', '2 œufs'])
+    expect(r.steps.map((s) => s.text)).toEqual(['Émincer les poireaux.', 'Faire fondre 15 min.', 'Cuire 35 min.'])
+  })
+
   it('relit un brouillon incomplet sans le refuser', () => {
     const vide = parseDraft('# \nPour 4 personnes\n\n## Ingrédients\n\n## Étapes')
     expect(vide.title).toBe('')

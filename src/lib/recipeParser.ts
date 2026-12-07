@@ -84,7 +84,8 @@ function toLines(input: string): Line[] {
   }
 
   for (const rawLine of input.replace(/\r\n?/g, '\n').split('\n')) {
-    let line = stripEmojis(rawLine).replace(/\t/g, '  ').replace(/ /g, ' ').trimEnd()
+    // Les pages web glissent des caractères invisibles (espaces de largeur nulle, césures).
+    let line = stripEmojis(rawLine).replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/\t/g, '  ').replace(/\u00a0/g, ' ').trimEnd()
     if (/^\s*\|/.test(line)) {
       const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => cleanInline(c))
       if (!cells.every((c) => /^:?-{2,}:?$/.test(c) || c === '')) table.push(cells)
@@ -132,11 +133,17 @@ function classify(text: string): Section | null {
 
 /**
  * Intertitre écrit seul sur sa ligne, sans # ni deux-points, comme dans un texte copié
- * depuis une réponse affichée : « Ingrédients », « Étapes », « Ingrédients (pour 4 personnes) ».
- * La liste est stricte : une phrase qui commence par l'un de ces mots reste du texte.
+ * depuis une réponse affichée ou une page : « Ingrédients », « ÉTAPES », « Ingrédients (pour 4 personnes) »,
+ * « Étapes de préparation ». La liste est stricte : une phrase qui commence par l'un de ces mots reste du texte.
  */
 const PLAIN_HEADING =
-  /^(les\s+)?(ingredients?|preparation|etapes?|instructions?|methode|realisation|deroulement|marche a suivre|astuces?|conseils?|notes?|variantes?|remarques?|suggestions?|conservation|accompagnements?|pour servir|steps?|method|directions|tips)(\s*\(.*\)|\s+pour\s.*)?$/
+  /^(les\s+)?(ingredients?|preparation|etapes?|instructions?|methode|realisation|deroulement|marche a suivre|astuces?|conseils?|notes?|variantes?|remarques?|suggestions?|conservation|accompagnements?|pour servir|steps?|method|directions|tips)(\s*\(.*\)|\s+pour\s.*|\s+(de\s+la|de|du|des)\s+(recette|preparation|realisation))?$/
+
+/** « 6 personnes », « Pour 4 personnes » seul sur sa ligne, sous l'intertitre des ingrédients. */
+const SERVINGS_LINE = /^(pour\s+)?\d+(\s*a\s*\d+)?\s*(personnes?|pers\.?|portions?|parts?|convives)$/
+
+/** « Étape 2 » seul sur sa ligne, comme sur les sites de recettes : le texte suit en dessous. */
+const STEP_LABEL = /^(etape|step)\s*\d{1,2}\s*[:.]?$/
 
 const isPlainHeading = (text: string) => PLAIN_HEADING.test(norm(text).replace(/[:.\s]+$/, ''))
 
@@ -241,7 +248,10 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
     const { text } = line
     const plain = !line.bullet && line.number === undefined
     const headingLike =
-      line.heading > 0 || (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text)))
+      line.heading > 0 ||
+      (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text))) ||
+      // « - ÉTAPES » au bout de la liste d'ingrédients : c'est l'intertitre suivant, pas un ingrédient.
+      (line.bullet && isPlainHeading(text) && classify(text) !== section)
 
     if (headingLike) {
       const cls = classify(text)
@@ -308,6 +318,10 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
         section = 'steps'
       } else {
         if (isClosing(text)) continue
+        if (plain && SERVINGS_LINE.test(norm(text))) {
+          readMeta(text, meta)
+          continue
+        }
         addIngredient(text)
         continue
       }
@@ -315,6 +329,10 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
 
     if (section === 'steps') {
       if (isClosing(text)) continue
+      if (plain && STEP_LABEL.test(norm(text))) {
+        newStep({})
+        continue
+      }
       if (line.number !== undefined || line.bullet) {
         newStep(line.boldLead ? { title: line.boldLead.title, text: line.boldLead.rest } : { text })
         continue
