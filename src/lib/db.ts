@@ -1,0 +1,77 @@
+import Dexie, { type Table } from 'dexie'
+import type { Collection, ListItem, Meal, ProductAisle, Recipe, RecordMap, Store } from './types'
+
+export interface OutboxEntry {
+  key: string
+  collection: Collection
+  id: string
+  /** Change à chaque écriture : une entrée n'est retirée que si elle n'a pas bougé pendant l'envoi. */
+  stamp: string
+}
+
+export interface PhotoRow {
+  id: string
+  blob: Blob
+  uploaded: 0 | 1
+}
+
+export interface MetaRow {
+  key: string
+  value: unknown
+}
+
+class MijoteDB extends Dexie {
+  declare recipes: Table<Recipe, string>
+  declare stores: Table<Store, string>
+  declare listItems: Table<ListItem, string>
+  declare meals: Table<Meal, string>
+  declare productAisles: Table<ProductAisle, string>
+  declare outbox: Table<OutboxEntry, string>
+  declare photos: Table<PhotoRow, string>
+  declare meta: Table<MetaRow, string>
+
+  constructor() {
+    super('mijote')
+    this.version(1).stores({
+      recipes: 'id, updatedAt',
+      stores: 'id, order',
+      listItems: 'id, storeId',
+      meals: 'id, weekStart, recipeId',
+      productAisles: 'id, storeId',
+      outbox: 'key',
+      photos: 'id, uploaded',
+      meta: 'key',
+    })
+  }
+}
+
+export const db = new MijoteDB()
+
+export function coll<C extends Collection>(c: C): Table<RecordMap[C], string> {
+  return db.table(c) as Table<RecordMap[C], string>
+}
+
+export async function getMeta<T>(key: string): Promise<T | undefined> {
+  return (await db.meta.get(key))?.value as T | undefined
+}
+
+export async function setMeta(key: string, value: unknown): Promise<void> {
+  await db.meta.put({ key, value })
+}
+
+export async function clearLocalData(): Promise<void> {
+  await db.transaction('rw', db.tables, async () => {
+    await Promise.all(db.tables.map((t) => t.clear()))
+  })
+}
+
+const alive = <T extends { deleted?: boolean }>(r: T) => !r.deleted
+
+export const live = {
+  recipes: () => db.recipes.filter(alive).toArray(),
+  stores: async () => (await db.stores.filter(alive).toArray()).sort((a, b) => a.order - b.order),
+  items: (storeId: string) => db.listItems.where('storeId').equals(storeId).filter(alive).toArray(),
+  allItems: () => db.listItems.filter(alive).toArray(),
+  meals: (weekStart: string) => db.meals.where('weekStart').equals(weekStart).filter(alive).toArray(),
+  productAisles: () => db.productAisles.filter(alive).toArray(),
+}

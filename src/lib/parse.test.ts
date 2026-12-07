@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest'
+import { parseIngredient } from './ingredient'
+import { addAmounts, formatIngredientParts, scaleAmount, formatAmount } from './quantity'
+import { parseRecipe } from './recipeParser'
+import { recipeToText } from './recipeText'
+import { guessKind } from './aisles'
+import { findDurations, inflect, parseDuration, productKey } from './text'
+import type { Recipe } from './types'
+
+const ing = (s: string) => {
+  const { raw: _raw, ...rest } = parseIngredient(s)
+  return rest
+}
+
+describe('ingrédients', () => {
+  it.each([
+    ['200 g de farine', { qty: 200, unit: 'g', name: 'farine' }],
+    ['200g farine', { qty: 200, unit: 'g', name: 'farine' }],
+    ['2 oignons', { qty: 2, name: 'oignons' }],
+    ['3 œufs', { qty: 3, name: 'œufs' }],
+    ['½ citron', { qty: 0.5, name: 'citron' }],
+    ['1/2 citron vert', { qty: 0.5, name: 'citron vert' }],
+    ['1 ½ c. à c. de sel', { qty: 1.5, unit: 'c. à c.', name: 'sel' }],
+    ["2 c. à soupe d'huile d'olive", { qty: 2, unit: 'c. à s.', name: "huile d'olive" }],
+    ['1 cuillère à café de cumin', { qty: 1, unit: 'c. à c.', name: 'cumin' }],
+    ['1,5 kg de pommes de terre', { qty: 1.5, unit: 'kg', name: 'pommes de terre' }],
+    ['25 cl de crème liquide', { qty: 25, unit: 'cl', name: 'crème liquide' }],
+    ["2 à 3 gousses d'ail", { qty: 2, qtyMax: 3, unit: 'gousse', name: 'ail' }],
+    ['Une pincée de sel', { qty: 1, unit: 'pincée', name: 'sel' }],
+    ['1 boîte (400 g) de tomates concassées', { qty: 1, unit: 'boîte', name: 'tomates concassées', note: '400 g' }],
+    ['2 gros oignons, émincés', { qty: 2, name: 'gros oignons', note: 'émincés' }],
+    ['200 g de chocolat noir (70 %)', { qty: 200, unit: 'g', name: 'chocolat noir', note: '70 %' }],
+    ['quelques feuilles de basilic', { qtyText: 'quelques', unit: 'feuille', name: 'basilic' }],
+    ['Sel, poivre', { name: 'Sel, poivre' }],
+    ["Huile d'olive : 2 c. à s.", { qty: 2, unit: 'c. à s.', name: "Huile d'olive" }],
+    ['Farine (200 g)', { qty: 200, unit: 'g', name: 'Farine' }],
+    ['100 g de noix', { qty: 100, unit: 'g', name: 'noix' }],
+    ['1 noix de beurre', { qty: 1, unit: 'noix', name: 'beurre' }],
+    ['1 laitue', { qty: 1, name: 'laitue' }],
+    ['2 l de lait', { qty: 2, unit: 'l', name: 'lait' }],
+    ['une demi-botte de persil', { qty: 0.5, unit: 'botte', name: 'persil' }],
+    ['- **150 g** de lardons', { qty: 150, unit: 'g', name: 'lardons' }],
+    ['1 pâte feuilletée', { qty: 1, name: 'pâte feuilletée' }],
+    ['2 cups flour', { qty: 2, unit: 'cup', name: 'flour' }],
+  ])('%s', (input, expected) => {
+    expect(ing(input)).toEqual(expect.objectContaining(expected))
+  })
+})
+
+describe('quantités', () => {
+  const show = (s: string, f: number) => {
+    const p = formatIngredientParts(parseIngredient(s), f)
+    return `${p.amount} ${p.rest}`.trim()
+  }
+  it('met à l’échelle avec des arrondis lisibles', () => {
+    expect(show('200 g de farine', 1.5)).toBe('300 g de farine')
+    expect(show('250 g de farine', 4 / 3)).toBe('335 g de farine')
+    expect(show('2 oignons', 0.5)).toBe('1 oignon')
+    expect(show('1 oignon rouge', 3)).toBe('3 oignons rouges')
+    expect(show('1 pomme de terre', 2)).toBe('2 pommes de terre')
+    expect(show('3 œufs', 0.5)).toBe('1 ½ œuf')
+    expect(show('1 gousse d’ail', 2)).toBe("2 gousses d'ail")
+    expect(show('800 g de bœuf', 1.5)).toBe('1,2 kg de bœuf')
+    expect(show('1 c. à s. de sucre', 0.5)).toBe('½ c. à s. de sucre')
+    expect(show('50 cl de lait', 3)).toBe('1,5 l de lait')
+    expect(show("2 c. à s. d'huile", 1)).toBe("2 c. à s. d'huile")
+    expect(show('Sel, poivre', 2)).toBe('Sel, poivre')
+  })
+  it('additionne les unités compatibles', () => {
+    expect(addAmounts({ qty: 200, unit: 'g' }, { qty: 1, unit: 'kg' })).toEqual({ qty: 1.2, unit: 'kg' })
+    expect(addAmounts({ qty: 2 }, { qty: 3 })).toEqual({ qty: 5, unit: undefined })
+    expect(addAmounts({ qty: 20, unit: 'cl' }, { qty: 100, unit: 'ml' })).toEqual({ qty: 30, unit: 'cl' })
+    expect(addAmounts({ qty: 200, unit: 'g' }, { qty: 2, unit: 'c. à s.' })).toBeNull()
+    expect(formatAmount(scaleAmount({ qty: 2, unit: 'c. à c.' }, 1 / 3))).toBe('⅔ c. à c.')
+  })
+})
+
+describe('texte', () => {
+  it('accorde les noms', () => {
+    expect(inflect('citron vert', true)).toBe('citrons verts')
+    expect(inflect('poireaux', false)).toBe('poireau')
+    expect(inflect('pommes de terre', false)).toBe('pomme de terre')
+  })
+  it('lit les durées', () => {
+    expect(parseDuration('1 h 30')).toBe(90)
+    expect(parseDuration('1h30')).toBe(90)
+    expect(parseDuration('45 min')).toBe(45)
+    expect(parseDuration('2 heures')).toBe(120)
+    expect(findDurations('Cuire 10 min puis laisser reposer 1 h 15. Four à 180 °C.').map((d) => d.minutes)).toEqual([10, 75])
+    expect(findDurations('Laisser mijoter 8 à 10 minutes.').map((d) => d.minutes)).toEqual([10])
+  })
+  it('compare les produits', () => {
+    expect(productKey('Pommes de terre')).toBe(productKey('pomme de terre'))
+    expect(productKey('Œufs')).toBe(productKey('oeuf'))
+  })
+})
+
+describe('rayons', () => {
+  it.each([
+    ['Pommes de terre', 'fruits-legumes'],
+    ["jus d'orange", 'boissons'],
+    ['crème fraîche', 'frais'],
+    ['lait de coco', 'epicerie-salee'],
+    ['pâte feuilletée', 'frais'],
+    ['pâtes', 'epicerie-salee'],
+    ['œufs', 'frais'],
+    ['épinards surgelés', 'surgeles'],
+    ["huile d'olive", 'epicerie-salee'],
+    ['farine', 'epicerie-sucree'],
+    ['Papier toilette', 'hygiene-maison'],
+    ['steak haché', 'boucherie-poissonnerie'],
+    ['gros oignons', 'fruits-legumes'],
+  ])('%s', (name, kind) => {
+    expect(guessKind(name)).toBe(kind)
+  })
+})
+
+const CLAUDE_FR = `Voici une recette de lasagnes à la bolognaise, parfaite pour un dimanche :
+
+# 🍝 Lasagnes à la bolognaise
+
+Un grand classique fondant et généreux, avec une béchamel maison.
+
+**Pour 6 personnes** · Préparation : 30 min · Cuisson : 1 h 15
+
+## Ingrédients
+
+### Pour la bolognaise
+- 500 g de bœuf haché
+- 1 oignon
+- 2 gousses d'ail
+- 800 g de tomates concassées
+- 2 c. à soupe d'huile d'olive
+
+### Pour la béchamel
+- 50 g de beurre
+- 50 g de farine
+- 75 cl de lait
+- Sel, poivre, muscade
+
+### Montage
+- 12 feuilles de lasagnes
+- 100 g de parmesan râpé
+
+## Étapes
+
+1. **Préparer la bolognaise** : faire revenir l'oignon et l'ail dans l'huile 5 min, ajouter la viande puis les tomates. Laisser mijoter 45 min.
+2. **Préparer la béchamel** : faire fondre le beurre, ajouter la farine, puis le lait petit à petit en fouettant (10 min).
+3. **Monter les lasagnes** : alterner pâtes, bolognaise et béchamel.
+   Terminer par la béchamel et le parmesan.
+4. **Cuire** au four à 180 °C pendant 30 min.
+
+## Astuces
+- Préparées la veille, elles sont encore meilleures.
+- Laisse reposer 10 min avant de servir.
+
+Bon appétit ! Tu veux une version végétarienne ?`
+
+const CLAUDE_STEPS_AS_HEADINGS = `## Tarte aux pommes
+
+Pour 8 parts
+Temps de préparation : 20 min | Cuisson : 40 min
+
+**Ingrédients :**
+- 1 pâte brisée
+- 6 pommes
+- 50 g de sucre
+
+**Préparation :**
+
+### 1. Préparer les pommes
+Éplucher et couper les pommes en fines lamelles.
+
+### 2. Garnir
+Disposer les pommes sur la pâte, saupoudrer de sucre.
+
+### 3. Cuire (40 min)
+Enfourner à 200 °C.`
+
+const PLAIN = `Salade de lentilles
+Pour 2 personnes
+- 200 g de lentilles vertes
+- 1 échalote
+- 2 c. à s. de vinaigre
+1. Cuire les lentilles 20 min.
+2. Émincer l'échalote et mélanger le tout.`
+
+describe('recettes', () => {
+  it('lit une recette de Claude avec groupes, durées et astuces', () => {
+    const r = parseRecipe(CLAUDE_FR)!
+    expect(r.title).toBe('Lasagnes à la bolognaise')
+    expect(r.description).toBe('Un grand classique fondant et généreux, avec une béchamel maison.')
+    expect(r.servings).toBe(6)
+    expect(r.prepMinutes).toBe(30)
+    expect(r.cookMinutes).toBe(75)
+    expect(r.ingredientGroups.map((g) => g.name)).toEqual(['Pour la bolognaise', 'Pour la béchamel', 'Montage'])
+    expect(r.ingredientGroups[0].items).toHaveLength(5)
+    expect(r.ingredientGroups[2].items[0]).toEqual(expect.objectContaining({ qty: 12, unit: 'feuille', name: 'lasagnes' }))
+    expect(r.steps).toHaveLength(4)
+    expect(r.steps[0].title).toBe('Préparer la bolognaise')
+    expect(r.steps[2].text).toBe('alterner pâtes, bolognaise et béchamel. Terminer par la béchamel et le parmesan.')
+    expect(r.steps[3]).toEqual(expect.objectContaining({ title: 'Cuire', text: 'au four à 180 °C pendant 30 min.' }))
+    expect(r.tips).toEqual(['Préparées la veille, elles sont encore meilleures.', 'Laisse reposer 10 min avant de servir.'])
+  })
+
+  it('lit les étapes en intertitres', () => {
+    const r = parseRecipe(CLAUDE_STEPS_AS_HEADINGS)!
+    expect(r.title).toBe('Tarte aux pommes')
+    expect(r.servings).toBe(8)
+    expect(r.prepMinutes).toBe(20)
+    expect(r.cookMinutes).toBe(40)
+    expect(r.ingredientGroups[0].items.map((i) => i.name)).toEqual(['pâte brisée', 'pommes', 'sucre'])
+    expect(r.steps.map((s) => s.title)).toEqual(['Préparer les pommes', 'Garnir', 'Cuire (40 min)'])
+    expect(r.steps[1].text).toBe('Disposer les pommes sur la pâte, saupoudrer de sucre.')
+  })
+
+  it('lit un texte sans titres markdown', () => {
+    const r = parseRecipe(PLAIN)!
+    expect(r.title).toBe('Salade de lentilles')
+    expect(r.servings).toBe(2)
+    expect(r.ingredientGroups[0].items).toHaveLength(3)
+    expect(r.steps).toHaveLength(2)
+  })
+
+  it('lit le JSON schema.org', () => {
+    const r = parseRecipe(
+      JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Recipe',
+        name: 'Crêpes',
+        recipeYield: '4 personnes',
+        prepTime: 'PT10M',
+        cookTime: 'PT1H',
+        recipeIngredient: ['250 g de farine', '4 œufs', '50 cl de lait'],
+        recipeInstructions: [{ '@type': 'HowToStep', text: 'Mélanger.' }, { '@type': 'HowToStep', text: 'Cuire.' }],
+      }),
+    )!
+    expect(r.title).toBe('Crêpes')
+    expect(r.servings).toBe(4)
+    expect(r.cookMinutes).toBe(60)
+    expect(r.ingredientGroups[0].items).toHaveLength(3)
+    expect(r.steps.map((s) => s.text)).toEqual(['Mélanger.', 'Cuire.'])
+  })
+
+  it('relit ce qu’il écrit', () => {
+    const r = parseRecipe(CLAUDE_FR)!
+    const again = parseRecipe(recipeToText({ ...r, servings: r.servings ?? 4 } as Recipe))!
+    expect(again.title).toBe(r.title)
+    expect(again.servings).toBe(6)
+    expect(again.cookMinutes).toBe(75)
+    expect(again.ingredientGroups.map((g) => g.items.length)).toEqual(r.ingredientGroups.map((g) => g.items.length))
+    expect(again.steps.map((s) => s.title)).toEqual(r.steps.map((s) => s.title))
+    expect(again.tips).toEqual(r.tips)
+  })
+
+  it('refuse un texte qui n’est pas une recette', () => {
+    expect(parseRecipe('Bonjour, comment ça va ?')).toBeNull()
+  })
+})

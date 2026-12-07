@@ -1,0 +1,329 @@
+import { defaultAisles, guessAisle } from './aisles'
+import { db, live } from './db'
+import { put, remove } from './data'
+import { addAmounts, scaleAmount } from './quantity'
+import type { ParsedRecipe } from './recipeParser'
+import { productKey, uid } from './text'
+import type { Aisle, ItemSource, ListItem, Meal, ProductAisle, Recipe, Slot, Store } from './types'
+
+// --- Magasins ---------------------------------------------------------------
+
+let ensuring: Promise<void> | null = null
+
+/** Il faut au moins un magasin pour avoir une liste. */
+export function ensureDefaults(): Promise<void> {
+  ensuring ??= (async () => {
+    const count = await db.stores.filter((s) => !s.deleted).count()
+    if (count === 0) {
+      await put('stores', { id: uid(), name: 'Supermarché', order: 0, aisles: defaultAisles(), updatedAt: 0 })
+    }
+  })().finally(() => {
+    ensuring = null
+  })
+  return ensuring
+}
+
+export async function createStore(name: string): Promise<Store> {
+  const stores = await live.stores()
+  const store: Store = {
+    id: uid(),
+    name: name.trim() || 'Magasin',
+    order: (stores.at(-1)?.order ?? 0) + 1,
+    aisles: defaultAisles(),
+    updatedAt: 0,
+  }
+  await put('stores', store)
+  return store
+}
+
+export async function saveStore(store: Store, changes: Partial<Pick<Store, 'name' | 'aisles' | 'order'>>) {
+  await put('stores', { ...store, ...changes })
+}
+
+export async function reorderStores(stores: Store[]) {
+  await put('stores', ...stores.map((s, i) => ({ ...s, order: i })))
+}
+
+export async function deleteStore(store: Store) {
+  const items = await live.items(store.id)
+  const mem = (await live.productAisles()).filter((p) => p.storeId === store.id)
+  await remove('listItems', ...items.map((i) => i.id))
+  await remove('productAisles', ...mem.map((m) => m.id))
+  await remove('stores', store.id)
+}
+
+export function newAisle(name: string): Aisle {
+  return { id: uid(), name: name.trim() }
+}
+
+// --- Liste de courses -------------------------------------------------------
+
+export interface ListEntry {
+  name: string
+  qty?: number
+  unit?: string
+  note?: string
+  source?: ItemSource
+}
+
+const memKey = (storeId: string, name: string) => `${storeId}:${productKey(name)}`
+
+function remember(storeId: string, name: string, aisleId: string | null): ProductAisle {
+  return {
+    id: memKey(storeId, name),
+    storeId,
+    key: productKey(name),
+    name,
+    aisleId,
+    usedAt: Date.now(),
+    updatedAt: 0,
+  }
+}
+
+function mergeSources(a: ItemSource[] = [], b?: ItemSource): ItemSource[] | undefined {
+  if (!b) return a.length ? a : undefined
+  return a.some((s) => s.recipeId === b.recipeId) ? a : [...a, b]
+}
+
+/**
+ * Ajoute des articles à la liste d'un magasin.
+ * Un produit déjà présent voit sa quantité augmenter au lieu d'être dupliqué.
+ * Renvoie les identifiants des lignes touchées.
+ */
+export async function addToList(storeId: string, entries: ListEntry[]): Promise<string[]> {
+  const store = await db.stores.get(storeId)
+  if (!store) return []
+  const items = await live.items(storeId)
+  const memory = new Map((await live.productAisles()).map((p) => [p.id, p]))
+  const touched = new Map<string, ListItem>()
+  const mem = new Map<string, ProductAisle>()
+  const now = Date.now()
+
+  for (const e of entries) {
+    const name = e.name.trim()
+    const key = productKey(name)
+    if (!key) continue
+    const same = items.filter((i) => productKey(i.name) === key)
+    const open = same.find((i) => !i.checked)
+    let item: ListItem | undefined
+
+    if (open) {
+      const sum = addAmounts(open, e)
+      if (sum) {
+        item = { ...open, qty: sum.qty, unit: sum.unit, sources: mergeSources(open.sources, e.source) }
+      }
+    } else if (same.length) {
+      const done = same[0]
+      item = {
+        ...done,
+        checked: false,
+        checkedAt: undefined,
+        qty: e.qty,
+        unit: e.unit,
+        note: e.note,
+        sources: e.source ? [e.source] : undefined,
+      }
+    }
+
+    if (!item) {
+      const aisleId = guessAisle(store, name, memory)
+      const inAisle = items.filter((i) => i.aisleId === aisleId)
+      item = {
+        id: uid(),
+        storeId,
+        aisleId,
+        name,
+        qty: e.qty,
+        unit: e.unit,
+        note: e.note,
+        checked: false,
+        order: Math.max(0, ...inAisle.map((i) => i.order + 1)),
+        sources: e.source ? [e.source] : undefined,
+        createdAt: now,
+        updatedAt: 0,
+      }
+      items.push(item)
+    } else {
+      items[items.findIndex((i) => i.id === item!.id)] = item
+    }
+    touched.set(item.id, item)
+    const m = remember(storeId, name, item.aisleId)
+    mem.set(m.id, m)
+  }
+
+  await put('listItems', ...touched.values())
+  await put('productAisles', ...mem.values())
+  return [...touched.keys()]
+}
+
+export async function toggleItem(item: ListItem) {
+  await put('listItems', { ...item, checked: !item.checked, checkedAt: item.checked ? undefined : Date.now() })
+}
+
+export async function updateItem(item: ListItem, changes: Partial<ListItem>) {
+  const next = { ...item, ...changes }
+  await put('listItems', next)
+  if (changes.aisleId !== undefined || changes.name !== undefined) {
+    await put('productAisles', remember(item.storeId, next.name, next.aisleId))
+  }
+}
+
+export async function deleteItems(...ids: string[]) {
+  await remove('listItems', ...ids)
+}
+
+/** Remet des lignes supprimées (bouton « Annuler »). */
+export async function restoreItems(items: ListItem[]) {
+  await put('listItems', ...items.map((i) => ({ ...i, deleted: undefined })))
+}
+
+export async function clearChecked(storeId: string): Promise<ListItem[]> {
+  const done = (await live.items(storeId)).filter((i) => i.checked)
+  await remove('listItems', ...done.map((i) => i.id))
+  return done
+}
+
+export type FlatRow = { kind: 'aisle'; aisleId: string | null } | { kind: 'item'; item: ListItem }
+
+/**
+ * Nouvel ordre après un glisser-déposer dans la liste à plat (en-têtes de rayon + articles).
+ * Chaque article prend le rayon de l'en-tête au-dessus de lui.
+ */
+export async function applyOrder(rows: FlatRow[]) {
+  let aisle: string | null = null
+  let order = 0
+  const changed: ListItem[] = []
+  const moved: ListItem[] = []
+  for (const r of rows) {
+    if (r.kind === 'aisle') {
+      aisle = r.aisleId
+      order = 0
+      continue
+    }
+    const it = r.item
+    if (it.aisleId !== aisle || it.order !== order) {
+      const next = { ...it, aisleId: aisle, order }
+      changed.push(next)
+      if (it.aisleId !== aisle) moved.push(next)
+    }
+    order++
+  }
+  await put('listItems', ...changed)
+  await put('productAisles', ...moved.map((i) => remember(i.storeId, i.name, i.aisleId)))
+}
+
+// --- Recettes -----------------------------------------------------------------
+
+export function recipeFromParsed(p: ParsedRecipe, base?: Partial<Recipe>): Recipe {
+  const now = Date.now()
+  return {
+    id: base?.id ?? uid(),
+    createdAt: base?.createdAt ?? now,
+    updatedAt: 0,
+    photoId: base?.photoId,
+    notes: base?.notes,
+    title: p.title,
+    description: p.description,
+    servings: p.servings ?? base?.servings ?? 4,
+    prepMinutes: p.prepMinutes,
+    cookMinutes: p.cookMinutes,
+    restMinutes: p.restMinutes,
+    ingredientGroups: p.ingredientGroups,
+    steps: p.steps,
+    tips: p.tips.length ? p.tips : undefined,
+    source: p.source ?? base?.source,
+  }
+}
+
+export async function saveRecipe(r: Recipe) {
+  await put('recipes', r)
+}
+
+export async function deleteRecipe(r: Recipe) {
+  const meals = await db.meals.where('recipeId').equals(r.id).filter((m) => !m.deleted).toArray()
+  await put('meals', ...meals.map((m) => ({ ...m, recipeId: undefined })))
+  await remove('recipes', r.id)
+  if (r.photoId) await db.photos.delete(r.photoId)
+}
+
+export async function duplicateRecipe(r: Recipe): Promise<Recipe> {
+  const copy: Recipe = {
+    ...structuredClone(r),
+    id: uid(),
+    title: `${r.title} (copie)`,
+    createdAt: Date.now(),
+  }
+  await put('recipes', copy)
+  return copy
+}
+
+/** Compresse une photo (WebP, 1 280 px max) et la garde sur l'appareil en attendant l'envoi. */
+export async function storePhoto(file: Blob): Promise<string> {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * scale)
+  canvas.height = Math.round(bmp.height * scale)
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob>((res, rej) =>
+    canvas.toBlob((b) => (b ? res(b) : rej(new Error('Image illisible'))), 'image/webp', 0.82),
+  )
+  const id = uid()
+  await db.photos.put({ id, blob, uploaded: 0 })
+  return id
+}
+
+/** Ingrédients choisis d'une recette, mis à l'échelle, prêts pour la liste. */
+export function recipeEntries(r: Recipe, servings: number, only?: Set<string>): ListEntry[] {
+  const factor = servings / (r.servings || servings)
+  const out: ListEntry[] = []
+  for (const g of r.ingredientGroups) {
+    for (const i of g.items) {
+      if (only && !only.has(i.id)) continue
+      const a = scaleAmount({ qty: i.qtyMax ?? i.qty, unit: i.unit }, factor)
+      out.push({ name: i.name, qty: a.qty, unit: a.unit, source: { recipeId: r.id, title: r.title } })
+    }
+  }
+  return out
+}
+
+// --- Repas ------------------------------------------------------------------
+
+export async function addMeal(fields: {
+  weekStart: string
+  date: string | null
+  slot: Slot | null
+  title: string
+  recipeId?: string
+  servings?: number
+}): Promise<Meal> {
+  const siblings = (await live.meals(fields.weekStart)).filter((m) => m.date === fields.date && m.slot === fields.slot)
+  const meal: Meal = {
+    id: uid(),
+    ...fields,
+    title: fields.title.trim(),
+    order: Math.max(0, ...siblings.map((m) => m.order + 1)),
+    createdAt: Date.now(),
+    updatedAt: 0,
+  }
+  await put('meals', meal)
+  return meal
+}
+
+export async function moveMeal(meal: Meal, weekStart: string, date: string | null, slot: Slot | null) {
+  if (meal.date === date && meal.slot === slot && meal.weekStart === weekStart) return
+  const siblings = (await live.meals(weekStart)).filter((m) => m.date === date && m.slot === slot)
+  await put('meals', { ...meal, weekStart, date, slot, order: Math.max(0, ...siblings.map((m) => m.order + 1)) })
+}
+
+export async function updateMeal(meal: Meal, changes: Partial<Meal>) {
+  await put('meals', { ...meal, ...changes })
+}
+
+export async function deleteMeal(meal: Meal) {
+  await remove('meals', meal.id)
+}
+
+export async function restoreMeal(meal: Meal) {
+  await put('meals', { ...meal, deleted: undefined })
+}

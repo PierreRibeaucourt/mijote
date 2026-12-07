@@ -1,0 +1,164 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { ArrowLeft, ClipboardPaste, Copy } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { celebrate } from '../../components/effects'
+import { toast } from '../../components/toast'
+import { Button, IconButton, Overline, TextArea, iconProps } from '../../components/ui'
+import { recipeFromParsed, saveRecipe } from '../../lib/actions'
+import { chord } from '../../lib/feedback'
+import { formatIngredientParts } from '../../lib/quantity'
+import { isOnlyUrl, parseRecipe } from '../../lib/recipeParser'
+import { CLAUDE_INSTRUCTION } from '../../lib/recipeText'
+import { goBack, navigate } from '../../lib/router'
+import { recipeMeta } from './parts'
+
+export const DRAFT_KEY = 'mijote:brouillon'
+
+export function ImportScreen() {
+  const [text, setText] = useState(() => sessionStorage.getItem('mijote:partage') ?? '')
+  useEffect(() => sessionStorage.removeItem('mijote:partage'), [])
+  const parsed = useMemo(() => parseRecipe(text), [text])
+  const canPaste = typeof navigator.clipboard?.readText === 'function'
+
+  const paste = async () => {
+    try {
+      setText(await navigator.clipboard.readText())
+    } catch {
+      toast('Colle le texte dans la zone avec un appui long')
+    }
+  }
+
+  const save = async () => {
+    if (!parsed) return
+    const r = recipeFromParsed(parsed)
+    await saveRecipe(r)
+    celebrate()
+    chord()
+    navigate(`recettes/${r.id}`, { replace: true })
+  }
+
+  const correct = () => {
+    if (!parsed) return
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(parsed))
+    navigate('recettes/nouvelle?import=1', { replace: true })
+  }
+
+  const ingredientCount = parsed?.ingredientGroups.reduce((n, g) => n + g.items.length, 0) ?? 0
+
+  return (
+    <div className="pb-[calc(var(--bottom)+40px)]">
+      <div className="pt-safe sticky top-0 z-20 bg-bg/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-2 md:px-6 md:pt-6">
+          <IconButton label="Retour" onClick={() => goBack('recettes')}>
+            <ArrowLeft {...iconProps} />
+          </IconButton>
+          <h1 className="flex-1 font-display text-[24px] font-medium tracking-tight">Importer une recette</h1>
+          {canPaste && (
+            <Button icon={<ClipboardPaste size={17} strokeWidth={1.9} />} onClick={paste} className="mr-2">
+              Coller
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="mx-auto grid max-w-5xl gap-6 px-4 pt-2 md:grid-cols-2 md:px-8">
+        <div>
+          <TextArea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Colle ici la recette copiée depuis Claude, ChatGPT ou Gemini."
+            className="min-h-[38vh] rounded-3xl px-5 py-4 text-[15px] leading-relaxed md:min-h-[60vh]"
+          />
+          {text.trim() && !parsed && (
+            <p className="mt-3 px-2 text-[15px] text-ink-2">
+              {isOnlyUrl(text)
+                ? "Ce lien ne peut pas être lu. Dans Claude, fais un appui long sur la réponse, choisis « Copier », puis colle le texte ici."
+                : 'Je ne trouve pas de recette dans ce texte : il me faut au moins des ingrédients ou des étapes.'}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <AnimatePresence mode="wait">
+            {parsed ? (
+              <motion.div
+                key="preview"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="rounded-3xl bg-surface p-5 md:p-6"
+              >
+                <div className="font-display text-[26px] leading-tight font-medium tracking-tight">{parsed.title}</div>
+                {parsed.description && <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{parsed.description}</p>}
+                <p className="mt-3 text-[14px] text-ink-3">
+                  {[
+                    `Pour ${parsed.servings ?? 4} personnes`,
+                    `${ingredientCount} ingrédients`,
+                    `${parsed.steps.length} étapes`,
+                    ...recipeMeta(parsed),
+                  ].join(' · ')}
+                </p>
+                <div className="mt-5 flex flex-col gap-4">
+                  {parsed.ingredientGroups.map((g) => (
+                    <div key={g.id}>
+                      {g.name && <Overline className="mb-1">{g.name}</Overline>}
+                      <ul className="text-[15px] leading-relaxed">
+                        {g.items.map((i) => {
+                          const p = formatIngredientParts(i)
+                          return (
+                            <li key={i.id}>
+                              {p.amount && <span className="font-semibold">{p.amount} </span>}
+                              {p.rest}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-6 flex flex-wrap gap-2">
+                  <Button variant="primary" size="lg" onClick={save}>
+                    Enregistrer
+                  </Button>
+                  <Button size="lg" onClick={correct}>
+                    Corriger avant
+                  </Button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div key="help" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <Instruction />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** La consigne à coller dans Claude, avec un bouton pour la copier. */
+export function Instruction() {
+  return (
+    <div className="rounded-3xl bg-surface p-5 md:p-6">
+      <div className="font-display text-[19px] font-medium tracking-tight">Pour des imports sans retouche</div>
+      <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
+        Colle cette consigne dans Claude, dans Paramètres, Profil, Préférences personnelles. Ses recettes arriveront
+        toujours dans un format que Mijote lit parfaitement.
+      </p>
+      <pre className="mt-4 max-h-56 overflow-auto rounded-2xl bg-sunken p-4 font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-ink-2">
+        {CLAUDE_INSTRUCTION}
+      </pre>
+      <Button
+        className="mt-4"
+        icon={<Copy size={17} strokeWidth={1.9} />}
+        onClick={async () => {
+          await navigator.clipboard.writeText(CLAUDE_INSTRUCTION)
+          toast('Consigne copiée')
+        }}
+      >
+        Copier la consigne
+      </Button>
+    </div>
+  )
+}

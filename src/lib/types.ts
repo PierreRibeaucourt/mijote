@@ -1,0 +1,140 @@
+export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles'
+
+export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles']
+
+/** Champs communs à tout ce qui se synchronise. */
+export interface BaseRecord {
+  id: string
+  updatedAt: number
+  /** Suppression en attente d'envoi aux autres appareils. */
+  deleted?: boolean
+}
+
+export interface Ingredient {
+  id: string
+  /** Texte d'origine, tel que saisi ou importé. */
+  raw: string
+  qty?: number
+  /** Borne haute d'une fourchette (« 2 à 3 »). */
+  qtyMax?: number
+  /** Quantité non chiffrée (« quelques », « un peu »). */
+  qtyText?: string
+  unit?: string
+  name: string
+  note?: string
+}
+
+export interface IngredientGroup {
+  id: string
+  name?: string
+  items: Ingredient[]
+}
+
+export interface Step {
+  id: string
+  /** Intertitre de partie (« La pâte »), affiché avant l'étape. */
+  section?: string
+  title?: string
+  text: string
+}
+
+export interface Recipe extends BaseRecord {
+  title: string
+  description?: string
+  servings: number
+  prepMinutes?: number
+  cookMinutes?: number
+  restMinutes?: number
+  ingredientGroups: IngredientGroup[]
+  steps: Step[]
+  tips?: string[]
+  notes?: string
+  photoId?: string
+  source?: string
+  createdAt: number
+}
+
+export type AisleKind =
+  | 'fruits-legumes'
+  | 'boulangerie'
+  | 'boucherie-poissonnerie'
+  | 'frais'
+  | 'epicerie-salee'
+  | 'epicerie-sucree'
+  | 'boissons'
+  | 'surgeles'
+  | 'hygiene-maison'
+  | 'divers'
+
+export interface Aisle {
+  id: string
+  name: string
+  kind?: AisleKind
+}
+
+export interface Store extends BaseRecord {
+  name: string
+  order: number
+  /** L'ordre du tableau est l'ordre du parcours dans le magasin. */
+  aisles: Aisle[]
+}
+
+export interface ItemSource {
+  recipeId: string
+  title: string
+}
+
+export interface ListItem extends BaseRecord {
+  storeId: string
+  aisleId: string | null
+  name: string
+  qty?: number
+  unit?: string
+  note?: string
+  checked: boolean
+  checkedAt?: number
+  order: number
+  sources?: ItemSource[]
+  createdAt: number
+}
+
+/** Mémoire « ce produit va dans ce rayon, dans ce magasin ». */
+export interface ProductAisle extends BaseRecord {
+  storeId: string
+  key: string
+  name: string
+  aisleId: string | null
+  usedAt: number
+}
+
+export type Slot = 'midi' | 'gouter' | 'soir'
+
+export const SLOTS: Slot[] = ['midi', 'gouter', 'soir']
+
+export const SLOT_LABEL: Record<Slot, string> = {
+  midi: 'Midi',
+  gouter: 'Goûter',
+  soir: 'Soir',
+}
+
+export interface Meal extends BaseRecord {
+  /** Lundi de la semaine, AAAA-MM-JJ. */
+  weekStart: string
+  /** null = « À caser ». */
+  date: string | null
+  slot: Slot | null
+  order: number
+  recipeId?: string
+  title: string
+  servings?: number
+  note?: string
+  createdAt: number
+}
+
+export interface RecordMap {
+  recipes: Recipe
+  stores: Store
+  listItems: ListItem
+  meals: Meal
+  productAisles: ProductAisle
+}
