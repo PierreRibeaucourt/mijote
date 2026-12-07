@@ -57,6 +57,8 @@ async function run() {
   if (!isSyncOn()) return
   if (!navigator.onLine) {
     setStatus('offline')
+    // Le retour du réseau relance la synchro ; ce rappel couvre le cas où le navigateur ne le signale pas.
+    requestSync(15_000)
     return
   }
   if (running) {
@@ -78,7 +80,7 @@ async function run() {
     lastError = e instanceof Error ? e.message : String(e)
     console.warn('Synchro', e)
     setStatus(navigator.onLine ? 'error' : 'offline')
-    const wait = [2, 5, 15, 30, 60][Math.min(failures - 1, 4)] * 1000
+    const wait = [1, 3, 8, 15, 30][Math.min(failures - 1, 4)] * 1000
     requestSync(wait)
   } finally {
     running = false
