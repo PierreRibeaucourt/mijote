@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from './awake'
 import { useEffect, useState } from 'react'
 import { db } from './db'
 import { fetchPhoto } from './sync'

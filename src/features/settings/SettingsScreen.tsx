@@ -1,5 +1,5 @@
 import { arrayMove } from '@dnd-kit/sortable'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from '../../lib/awake'
 import { ArrowLeft, ChevronRight, Download, LogOut, Plus, RefreshCw, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { Header, useSyncStatus } from '../../components/Shell'

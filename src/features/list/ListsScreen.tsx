@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from '../../lib/awake'
 import { motion } from 'motion/react'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'

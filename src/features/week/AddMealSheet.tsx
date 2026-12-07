@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from '../../lib/awake'
 import { BookOpen, FilePlus2, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Sheet, SheetAction } from '../../components/Sheet'

@@ -1,4 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
+import { isAwake, onAwakeChange } from './awake'
 import { coll, db, getMeta, setMeta } from './db'
 import { supabase } from './supabase'
 import { COLLECTIONS, type BaseRecord, type Collection } from './types'
@@ -54,7 +55,8 @@ export function requestSync(delay = 400) {
 }
 
 async function run() {
-  if (!isSyncOn()) return
+  // Une fenêtre endormie ne touche pas à la base : elle se synchronise à son réveil (voir awake.ts).
+  if (!isSyncOn() || !isAwake()) return
   if (!navigator.onLine) {
     setStatus('offline')
     // Le retour du réseau relance la synchro ; ce rappel couvre le cas où le navigateur ne le signale pas.
@@ -192,7 +194,7 @@ export function fetchPhoto(id: string): Promise<void> {
   if (!p) {
     p = (async () => {
       const { data, error } = await supabase!.storage.from('photos').download(photoPath(id))
-      if (!error && data) await db.photos.put({ id, blob: data, uploaded: 1 })
+      if (!error && data && isAwake()) await db.photos.put({ id, blob: data, uploaded: 1 })
     })().finally(() => inflight.delete(id))
     inflight.set(id, p)
   }
@@ -203,11 +205,12 @@ export function fetchPhoto(id: string): Promise<void> {
 
 let channel: RealtimeChannel | null = null
 let interval: ReturnType<typeof setInterval> | undefined
+let offAwake: (() => void) | undefined
 
 const onOnline = () => requestSync(0)
 const onOffline = () => setStatus('offline')
-const onVisible = () => {
-  if (document.visibilityState === 'visible') requestSync(0)
+const onAwake = () => {
+  if (isAwake()) requestSync(0)
 }
 
 export function startSync(uid: string) {
@@ -225,7 +228,8 @@ export function startSync(uid: string) {
     })
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
-  document.addEventListener('visibilitychange', onVisible)
+  offAwake?.()
+  offAwake = onAwakeChange(onAwake)
   clearInterval(interval)
   interval = setInterval(() => document.visibilityState === 'visible' && requestSync(0), 120_000)
   requestSync(0)
@@ -239,7 +243,8 @@ export function stopSync() {
   clearTimeout(timer)
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
-  document.removeEventListener('visibilitychange', onVisible)
+  offAwake?.()
+  offAwake = undefined
   setStatus('off')
 }
 

@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from '../../lib/awake'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, List, X } from 'lucide-react'
 import { useEffect, useState } from 'react'

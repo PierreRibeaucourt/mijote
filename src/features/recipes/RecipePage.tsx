@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useLiveQuery } from '../../lib/awake'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, CalendarPlus, ChefHat, Copy, CopyPlus, Ellipsis, Pencil, Share2, ShoppingBasket, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
