@@ -9,7 +9,7 @@ import { chord } from '../../lib/feedback'
 import { formatIngredientParts } from '../../lib/quantity'
 import { isOnlyUrl, parseRecipe } from '../../lib/recipeParser'
 import { CLAUDE_INSTRUCTION } from '../../lib/recipeText'
-import { goBack, navigate } from '../../lib/router'
+import { goUp, navigate } from '../../lib/router'
 import { recipeMeta } from './parts'
 
 export const DRAFT_KEY = 'mijote:brouillon'
@@ -49,7 +49,7 @@ export function ImportScreen() {
     <div className="pb-[calc(var(--bottom)+40px)]">
       <div className="pt-safe sticky top-0 z-20 bg-bg/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-2 md:px-6 md:pt-6">
-          <IconButton label="Retour" onClick={() => goBack('recettes')}>
+          <IconButton label="Toutes les recettes" onClick={() => goUp('recettes')}>
             <ArrowLeft {...iconProps} />
           </IconButton>
           <h1 className="flex-1 font-display text-[24px] font-medium tracking-tight">Importer une recette</h1>

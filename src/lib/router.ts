@@ -52,33 +52,42 @@ export function useRoute(): Route {
   )
 }
 
-let depth = 0
+/** Chaque entrée poussée par l'app retient d'où l'on venait : c'est ce qui rend « Retour » fiable. */
+type NavState = { from?: string } | null
+const cameFrom = () => (history.state as NavState)?.from
+const pathOf = (hash: string) => hash.split('?')[0]
 
-export function navigate(to: string, opts: { replace?: boolean } = {}) {
+export function navigate(to: string, opts: { replace?: boolean; restore?: boolean } = {}) {
   const url = `#/${to.replace(/^[#/]+/, '')}`
   if (url === location.hash) return
-  fresh = true
-  if (opts.replace) {
-    history.replaceState(history.state, '', url)
-    emit()
-  } else {
-    depth++
-    location.hash = url
-  }
+  fresh = !opts.restore
+  if (opts.replace) history.replaceState(history.state, '', url)
+  else history.pushState({ from: location.hash || '#/' } satisfies NavState, '', url)
+  emit()
 }
 
-/** Retour arrière dans l'app, ou vers une page de repli si on est arrivé directement. */
+/** Revenir à l'écran précédent de l'app, ou à une page de repli si on est arrivé directement. */
 export function goBack(fallback: string) {
-  if (depth > 0) {
-    depth--
-    history.back()
-  } else navigate(fallback, { replace: true })
+  if (cameFrom()) history.back()
+  else navigate(fallback, { replace: true })
+}
+
+/**
+ * Remonter d'un niveau (recette → recettes, liste → listes), quel que soit le chemin pris pour arriver là.
+ * Si l'écran d'avant est justement le parent, on recule dans l'historique pour ne pas l'empiler.
+ */
+export function goUp(parent: string) {
+  const target = `#/${parent.replace(/^[#/]+/, '')}`
+  const from = cameFrom()
+  if (from && pathOf(from) === pathOf(target)) history.back()
+  else navigate(parent, { replace: true, restore: true })
 }
 
 export type Tab = 'liste' | 'recettes' | 'semaine'
 
 export function tabOf(route: Route): Tab | null {
   const first = route.path[0] ?? 'liste'
+  if (first === 'listes') return 'liste'
   return first === 'liste' || first === 'recettes' || first === 'semaine' ? first : null
 }
 
@@ -90,6 +99,9 @@ listeners.add(() => {
   if (tab && !current.path.includes('cuisiner')) lastByTab[tab] = location.hash.replace(/^#\/?/, '')
 })
 
+/** Racine de chaque onglet, où mène un second toucher sur l'onglet déjà ouvert. */
+const ROOT: Record<Tab, string> = { liste: 'listes', recettes: 'recettes', semaine: 'semaine' }
+
 export function openTab(tab: Tab, active: boolean) {
-  navigate(active ? tab : lastByTab[tab])
+  navigate(active ? ROOT[tab] : lastByTab[tab])
 }

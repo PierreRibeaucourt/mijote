@@ -7,7 +7,7 @@ import { celebrate } from '../../components/effects'
 import { Button, IconButton, Overline, iconProps } from '../../components/ui'
 import { db } from '../../lib/db'
 import { buzz, chord, softTick } from '../../lib/feedback'
-import { goBack } from '../../lib/router'
+import { goUp } from '../../lib/router'
 import { IngredientText, StepText } from './parts'
 
 /** Écran allumé, une étape à la fois, en grand. */
@@ -58,7 +58,7 @@ export function CookingMode({ id, query }: { id: string; query: URLSearchParams 
     softTick()
   }
 
-  const close = () => goBack(`recettes/${id}`)
+  const close = () => goUp(`recettes/${id}`)
 
   return (
     <div className="pt-safe pb-safe fixed inset-0 z-40 flex flex-col bg-bg">

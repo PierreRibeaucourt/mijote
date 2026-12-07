@@ -15,6 +15,7 @@ import { Sheet } from '../../components/Sheet'
 import { Button, IconButton, Input, Label, iconProps } from '../../components/ui'
 import { deleteStore, newAisle, saveStore } from '../../lib/actions'
 import { setPref } from '../../lib/prefs'
+import { goUp } from '../../lib/router'
 import type { Aisle, Store } from '../../lib/types'
 
 /** Nom du magasin et rayons, dans l'ordre du parcours. */
@@ -116,6 +117,8 @@ export function StoreEditor({
                     void deleteStore(store)
                     setPref('lastStoreId', undefined)
                     onClose()
+                    // Supprimé depuis sa propre liste : on revient à toutes les listes.
+                    if (!location.hash.startsWith('#/reglages')) goUp('listes')
                   }}
                 >
                   Supprimer

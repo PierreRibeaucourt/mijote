@@ -123,7 +123,8 @@ Meal      { id; weekStart: 'AAAA-MM-JJ'; date: 'AAAA-MM-JJ' | null /* null = À 
 - Les réglages s'ouvrent par l'icône engrenage de l'en-tête.
 
 ### 5.1 Liste de courses
-- En haut : le nom de chaque magasin, en texte, avec le nombre d'articles restants, et un « + » pour en ajouter un. Menu du magasin : renommer, modifier et réordonner les rayons, supprimer.
+- Une page **Listes** montre toutes les listes, une par magasin : le nom, le nombre d'articles restants et un aperçu de ces articles, plus « Nouvelle liste ». L'onglet rouvre la dernière liste ; la flèche en haut à gauche de chaque liste ramène aux Listes. Menu « ··· » d'une liste : cacher les cochés, vider les cochés, modifier le magasin et ses rayons.
+- **Navigation** : la flèche en haut à gauche remonte toujours d'un niveau (une recette mène aux Recettes, une liste aux Listes), quel que soit le chemin pris pour arriver. Le bouton retour d'Android suit l'historique. Toucher l'onglet déjà ouvert ramène à sa page de départ.
 - Un compteur « 7 / 12 » et une barre de progression très fine, qui avance à chaque article coché.
 - Champ d'ajout fixé en bas de l'écran :
   - Il comprend « 2 kg pommes » : quantité, unité et nom.

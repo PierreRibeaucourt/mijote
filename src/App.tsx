@@ -5,6 +5,7 @@ import { SideNav, TabBar, TimerBar } from './components/Shell'
 import { Toaster } from './components/toast'
 import { AuthScreen } from './features/auth/AuthScreen'
 import { ListScreen } from './features/list/ListScreen'
+import { ListsScreen } from './features/list/ListsScreen'
 import { CookingMode } from './features/recipes/CookingMode'
 import { ImportScreen } from './features/recipes/ImportScreen'
 import { RecipeEditor } from './features/recipes/RecipeEditor'
@@ -31,6 +32,8 @@ function screenFor(route: Route) {
       return <WeekScreen weekStart={second} />
     case 'reglages':
       return <SettingsScreen />
+    case 'listes':
+      return <ListsScreen />
     default:
       return <ListScreen storeId={first === 'liste' ? second : undefined} />
   }

@@ -11,7 +11,7 @@ import { usePhotoUrl } from '../../lib/hooks'
 import { parseIngredient } from '../../lib/ingredient'
 import { parseRecipe, type ParsedRecipe } from '../../lib/recipeParser'
 import { recipeToText } from '../../lib/recipeText'
-import { goBack, navigate } from '../../lib/router'
+import { goBack, goUp, navigate } from '../../lib/router'
 import { uid } from '../../lib/text'
 import type { Ingredient, Recipe } from '../../lib/types'
 import { DRAFT_KEY } from './ImportScreen'
@@ -141,11 +141,11 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
     }
     sessionStorage.removeItem(DRAFT_KEY)
     toast('Recette enregistrée')
-    if (id) goBack(`recettes/${final.id}`)
+    if (id) goUp(`recettes/${final.id}`)
     else navigate(`recettes/${final.id}`, { replace: true })
   }
 
-  const cancel = () => goBack(id ? `recettes/${id}` : 'recettes')
+  const cancel = () => (id ? goUp(`recettes/${id}`) : goBack('recettes'))
 
   const minutesField = (label: string, key: 'prepMinutes' | 'cookMinutes' | 'restMinutes') => (
     <div>

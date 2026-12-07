@@ -14,7 +14,7 @@ import { buzz, softTick } from '../../lib/feedback'
 import { usePhotoUrl } from '../../lib/hooks'
 import { getPrefs, setPref } from '../../lib/prefs'
 import { recipeToText } from '../../lib/recipeText'
-import { goBack, navigate } from '../../lib/router'
+import { goUp, navigate } from '../../lib/router'
 import { SLOT_LABEL, type Recipe } from '../../lib/types'
 import { WeekPicker } from '../week/WeekPicker'
 import { IngredientText, StepText, recipeMeta } from './parts'
@@ -107,7 +107,7 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
     <div className="pb-[calc(var(--bottom)+var(--dock)+40px)]">
       <div className="pt-safe sticky top-0 z-20 bg-bg/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-2 py-2 md:px-6 md:pt-6">
-          <IconButton label="Retour" onClick={() => goBack('recettes')}>
+          <IconButton label="Toutes les recettes" onClick={() => goUp('recettes')}>
             <ArrowLeft {...iconProps} />
           </IconButton>
           <IconButton label="Options" onClick={() => setMenu(true)}>

@@ -14,7 +14,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Ellipsis, Eye, EyeOff, Pencil, Store as StoreIcon, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ellipsis, Eye, EyeOff, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty, Header } from '../../components/Shell'
 import { Sheet, SheetAction } from '../../components/Sheet'
@@ -27,12 +27,11 @@ import { buzz, chord, softTick, tick } from '../../lib/feedback'
 import { useDock } from '../../lib/hooks'
 import { setPref, usePrefs } from '../../lib/prefs'
 import { formatAmount } from '../../lib/quantity'
-import { navigate } from '../../lib/router'
+import { goUp } from '../../lib/router'
 import { capitalize } from '../../lib/text'
 import type { ListItem, Store } from '../../lib/types'
 import { AddBar } from './AddBar'
 import { ItemSheet } from './ItemSheet'
-import { StorePicker } from './StorePicker'
 import { StoreEditor } from './StoreEditor'
 
 type Row = FlatRow & { id: string }
@@ -65,7 +64,6 @@ export function ListScreen({ storeId }: { storeId?: string }) {
   const store = stores?.find((s) => s.id === (storeId ?? prefs.lastStoreId)) ?? stores?.[0]
   const items = useLiveQuery(() => (store ? live.items(store.id) : Promise.resolve([] as ListItem[])), [store?.id])
 
-  const [picker, setPicker] = useState(false)
   const [menu, setMenu] = useState(false)
   const [editing, setEditing] = useState<ListItem | null>(null)
   const [editStore, setEditStore] = useState(false)
@@ -121,12 +119,12 @@ export function ListScreen({ storeId }: { storeId?: string }) {
   return (
     <div>
       <Header
-        title={
-          <button type="button" onClick={() => setPicker(true)} className="inline-flex max-w-full items-center gap-1.5">
-            <span className="truncate">{store.name}</span>
-            <ChevronDown size={22} strokeWidth={1.75} className="mt-1 shrink-0 text-ink-3" />
-          </button>
+        leading={
+          <IconButton label="Toutes les listes" className="-ml-2" onClick={() => goUp('listes')}>
+            <ArrowLeft {...iconProps} />
+          </IconButton>
         }
+        title={store.name}
         actions={
           <IconButton label="Options de la liste" onClick={() => setMenu(true)}>
             <Ellipsis {...iconProps} />
@@ -165,16 +163,6 @@ export function ListScreen({ storeId }: { storeId?: string }) {
 
       <AddBar store={store} items={items ?? []} onAdded={onAdded} />
 
-      <StorePicker
-        open={picker}
-        onClose={() => setPicker(false)}
-        stores={stores}
-        current={store}
-        onEdit={() => {
-          setPicker(false)
-          setEditStore(true)
-        }}
-      />
       <StoreEditor open={editStore} onClose={() => setEditStore(false)} store={store} canDelete={stores.length > 1} />
       <ItemSheet item={editing} store={store} onClose={() => setEditing(null)} />
 
@@ -199,15 +187,6 @@ export function ListScreen({ storeId }: { storeId?: string }) {
           }}
         >
           Modifier le magasin et ses rayons
-        </SheetAction>
-        <SheetAction
-          icon={<StoreIcon {...iconProps} />}
-          onClick={() => {
-            setMenu(false)
-            setPicker(true)
-          }}
-        >
-          Changer de magasin
         </SheetAction>
       </Sheet>
     </div>
@@ -429,9 +408,4 @@ function ItemRow({
       </div>
     </motion.div>
   )
-}
-
-export function goToStore(id: string) {
-  setPref('lastStoreId', id)
-  navigate('liste', { replace: true })
 }
