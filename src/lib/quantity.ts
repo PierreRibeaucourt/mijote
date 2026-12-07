@@ -46,10 +46,10 @@ const DEFS: UnitDef[] = [
 
 const WORD_UNITS: [string, string, string[]][] = [
   // [singulier, pluriel, autres graphies]
-  ['pincée', 'pincées', ['pincee', 'pincees']],
+  ['pincée', 'pincées', ['pincee', 'pincees', 'pinches', 'pinch']],
   ['sachet', 'sachets', []],
-  ['tranche', 'tranches', []],
-  ['gousse', 'gousses', []],
+  ['tranche', 'tranches', ['slices', 'slice']],
+  ['gousse', 'gousses', ['cloves', 'clove']],
   ['botte', 'bottes', []],
   ['brin', 'brins', []],
   ['branche', 'branches', []],
@@ -82,9 +82,6 @@ const WORD_UNITS: [string, string, string[]][] = [
   ['brique', 'briques', []],
   ['canette', 'canettes', []],
   ['louche', 'louches', []],
-  ['clove', 'cloves', []],
-  ['slice', 'slices', []],
-  ['pinch', 'pinches', []],
   ['can', 'cans', []],
 ]
 
@@ -106,6 +103,9 @@ const UNIT_RE = new RegExp(
 )
 const ALIAS_MAP = new Map(ALIASES.map((a) => [a.alias.toLowerCase(), a.def]))
 
+/** « 1 pinch poivre » (recettes générées par Claude) : un mot anglais n'a pas besoin de « de » pour être une unité. */
+const ENGLISH_WORD_UNITS = new Set(['pinch', 'pinches', 'clove', 'cloves', 'slice', 'slices'])
+
 /** Reconnaît une unité en tête de texte. Les unités en toutes lettres exigent « de » derrière. */
 export function matchUnit(s: string): { unit: string; rest: string } | null {
   const m = s.match(UNIT_RE)
@@ -113,7 +113,8 @@ export function matchUnit(s: string): { unit: string; rest: string } | null {
   const def = ALIAS_MAP.get(m[1].toLowerCase())
   if (!def) return null
   const rest = s.slice(m[0].length)
-  if (!def.short && !/^\s*(\([^)]*\)\s*)?(de\s|d['’]|des\s|du\s|of\s)/i.test(rest)) return null
+  if (!def.short && !ENGLISH_WORD_UNITS.has(m[1].toLowerCase()) && !/^\s*(\([^)]*\)\s*)?(de\s|d['’]|des\s|du\s|of\s)/i.test(rest))
+    return null
   // « 1 l » mais pas « 1 lardon » : la limite de mot est assurée par l'expression.
   return { unit: def.canon, rest }
 }

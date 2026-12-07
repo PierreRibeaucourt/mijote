@@ -28,7 +28,13 @@ interface Line {
   endsWithColon: boolean
 }
 
-const norm = (s: string) => stripAccents(s.toLowerCase()).replace(/[’]/g, "'").trim()
+const norm = (s: string) => stripAccents(s.normalize('NFKC').toLowerCase()).replace(/[’]/g, "'").trim()
+
+/** Texte d'un intertitre sans décoration autour : « ■ ÉTAPES », « — NOTES — », « ÉTAPES : ». */
+const headKey = (s: string) =>
+  norm(s)
+    .replace(/^[^\p{L}\p{N}(]+/u, '')
+    .replace(/[^\p{L}\p{N})]+$/u, '')
 
 // --- Lignes ---------------------------------------------------------------
 
@@ -85,7 +91,7 @@ function toLines(input: string): Line[] {
 
   for (const rawLine of input.replace(/\r\n?/g, '\n').split('\n')) {
     // Les pages web glissent des caractères invisibles (espaces de largeur nulle, césures).
-    let line = stripEmojis(rawLine).replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/\t/g, '  ').replace(/\u00a0/g, ' ').trimEnd()
+    let line = stripEmojis(rawLine.replace(/\s*⏱\S*\s*[\dhmins\s]*$/u, '')).replace(/\p{Cf}/gu, '').replace(/\t/g, '  ').replace(/ /g, ' ').trimEnd()
     if (/^\s*\|/.test(line)) {
       const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => cleanInline(c))
       if (!cells.every((c) => /^:?-{2,}:?$/.test(c) || c === '')) table.push(cells)
@@ -122,7 +128,7 @@ const LOOSE: [Section, string][] = [
  * « 1. ÉTAPES », « Quelques notes ». Une ligne qui commence par « Pour » reste un groupe d'ingrédients.
  */
 function looseClass(text: string, maxWords: number): Section | null {
-  const t = norm(text)
+  const t = headKey(text)
     .replace(/^\d{1,2}\s*[.)\-–—]\s*/, '')
     .replace(/[:.!\s]+$/, '')
   if (!t || t.split(/\s+/).length > maxWords || /^pour\b/.test(t) || STEP_HEAD.test(t)) return null
@@ -131,7 +137,7 @@ function looseClass(text: string, maxWords: number): Section | null {
 }
 
 function classify(text: string): Section | null {
-  const t = norm(text).replace(/[:.\s]+$/, '')
+  const t = headKey(text)
   if (/^(preparation|cuisson|repos)\s*:\s*\d/.test(t)) return null
   if (STEP_HEAD.test(t)) return 'steps'
   if (/^(les\s+)?ingredients?\b|^liste des ingredients|^ce qu'il (vous|te) faut|^il (vous|te) faut/.test(t)) {
@@ -167,7 +173,7 @@ const PLAIN_HEADING =
 const SERVINGS_LINE = /^(pour\s+)?\d+(\s*a\s*\d+)?\s*(personnes?|pers\.?|portions?|parts?|convives)$/
 
 
-const isPlainHeading = (text: string) => PLAIN_HEADING.test(norm(text).replace(/[:.\s]+$/, ''))
+const isPlainHeading = (text: string) => PLAIN_HEADING.test(headKey(text))
 
 const CHATTER_START =
   /^(voici|here('|’)?s|here is|bien s[uû]r|avec plaisir|d'accord|ok\b|parfait|super|excellente?|tr[eè]s bonne id[ée]e|je te propose|je vous propose)/i

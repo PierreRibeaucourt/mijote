@@ -46,7 +46,7 @@ export function ImportScreen() {
   const ingredientCount = parsed?.ingredientGroups.reduce((n, g) => n + g.items.length, 0) ?? 0
 
   return (
-    <div className="pb-[calc(var(--bottom)+40px)]">
+    <div className={parsed ? 'pb-[calc(var(--bottom)+104px)]' : 'pb-[calc(var(--bottom)+40px)]'}>
       <div className="pt-safe sticky top-0 z-20 bg-bg/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-2 md:px-6 md:pt-6">
           <IconButton label="Toutes les recettes" onClick={() => goUp('recettes')}>
@@ -116,14 +116,32 @@ export function ImportScreen() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-6 flex flex-wrap gap-2">
-                  <Button variant="primary" size="lg" onClick={save}>
-                    Enregistrer
-                  </Button>
-                  <Button size="lg" onClick={correct}>
-                    Corriger avant
-                  </Button>
-                </div>
+                {parsed.steps.length > 0 && (
+                  <div className="mt-6">
+                    <Overline className="mb-2">Étapes</Overline>
+                    <ol className="flex flex-col gap-2 text-[15px] leading-relaxed">
+                      {parsed.steps.map((s, n) => (
+                        <li key={s.id} className="flex gap-3">
+                          <span className="w-5 shrink-0 text-right text-ink-3 tabular-nums">{n + 1}</span>
+                          <span className="min-w-0">
+                            {s.title && <span className="font-semibold">{s.title} : </span>}
+                            {s.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+                {parsed.tips.length > 0 && (
+                  <div className="mt-6">
+                    <Overline className="mb-2">Astuces</Overline>
+                    <ul className="flex flex-col gap-2 text-[15px] leading-relaxed text-ink-2">
+                      {parsed.tips.map((t, n) => (
+                        <li key={n}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </motion.div>
             ) : (
               <motion.div key="help" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -133,6 +151,27 @@ export function ImportScreen() {
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Toujours à portée de pouce, même au bas d'un long aperçu. */}
+      <AnimatePresence>
+        {parsed && (
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+            className="fixed inset-x-0 bottom-[var(--bottom)] z-30 px-3 pb-3 md:bottom-6 md:pb-0"
+          >
+            <div className="mx-auto flex max-w-xl items-center gap-2 rounded-full bg-surface p-1.5 shadow-[0_8px_30px_rgba(40,28,20,0.14)]">
+              <span className="min-w-0 flex-1 truncate pl-3 text-[15px] text-ink-2">{parsed.title}</span>
+              <Button onClick={correct}>Corriger</Button>
+              <Button variant="primary" onClick={save}>
+                Enregistrer
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

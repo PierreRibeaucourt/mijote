@@ -328,6 +328,55 @@ describe('recettes', () => {
     expect(r.steps[2].text).toBe('Conseil : ne pas trop cuire.')
   })
 
+  it('lit une recette partagée depuis Claude (puces, unités anglaises, minuteurs)', () => {
+    const r = parseRecipe(
+      [
+        'Lentilles aux saucisses fumées',
+        '',
+        'Un plat complet en cocotte.',
+        '',
+        'INGRÉDIENTS',
+        '• 160 g lentilles vertes crues (sans trempage)',
+        '• 1 tbsp concentré de tomate',
+        '• 1 pinch poivre',
+        '',
+        'ÉTAPES',
+        '1. Pique les saucisses.',
+        '2. Fais dorer les saucisses 3 à 4 min. Retire-les. ⏱ 3min 30s',
+        '3. Cuis à couvert 25 à 30 min. ⏱ 27min 30s',
+        '',
+        'NOTES',
+        'Pas de sel : les saucisses sont déjà salées.',
+      ].join('\n'),
+    )!
+    expect(r.ingredientGroups).toHaveLength(1)
+    expect(r.ingredientGroups[0].items.map((i) => [i.qty, i.unit, i.name])).toEqual([
+      [160, 'g', 'lentilles vertes crues'],
+      [1, 'c. à s.', 'concentré de tomate'],
+      [1, 'pincée', 'poivre'],
+    ])
+    expect(r.steps.map((s) => s.text)).toEqual([
+      'Pique les saucisses.',
+      'Fais dorer les saucisses 3 à 4 min. Retire-les.',
+      'Cuis à couvert 25 à 30 min.',
+    ])
+    expect(r.tips).toEqual(['Pas de sel : les saucisses sont déjà salées.'])
+  })
+
+  it('reconnaît un intertitre entouré de décorations ou de caractères invisibles', () => {
+    const lrm = String.fromCharCode(0x200e)
+    for (const [e, n] of [
+      ['■ ÉTAPES', '— NOTES —'],
+      [`${lrm}ÉTAPES${lrm}`, `${lrm}NOTES`],
+      ['𝗘𝗧𝗔𝗣𝗘𝗦', '𝗡𝗢𝗧𝗘𝗦'],
+    ]) {
+      const r = parseRecipe(`Riz\n\nINGRÉDIENTS\n• 200 g de riz\n• 1 pincée de sel\n\n${e}\n1. Rincer.\n2. Cuire 12 min.\n\n${n}\nSe garde 2 jours.`)!
+      expect(r.ingredientGroups.flatMap((g) => g.items.map((i) => i.raw)), e).toEqual(['200 g de riz', '1 pincée de sel'])
+      expect(r.steps.map((s) => s.text), e).toEqual(['Rincer.', 'Cuire 12 min.'])
+      expect(r.tips, n).toEqual(['Se garde 2 jours.'])
+    }
+  })
+
   it('lit une recette copiée depuis un site', () => {
     const r = parseRecipe(
       'Tarte aux poireaux\n\nINGRÉDIENTS\n6 personnes\n1 pâte brisée\n3 poireaux\n2 œufs\n\nÉTAPES\nÉtape 1\nÉmincer les poireaux.\nÉtape 2\nFaire fondre 15 min.\nÉtape 3\nCuire 35 min.',
