@@ -200,10 +200,11 @@ export async function checkAll(storeId: string, on: boolean): Promise<ListItem[]
   return before
 }
 
-export async function clearChecked(storeId: string): Promise<ListItem[]> {
-  const done = (await live.items(storeId)).filter((i) => i.checked)
-  await remove('listItems', ...done.map((i) => i.id))
-  return done
+/** Retire les articles cochés, ou toute la liste. Renvoie ce qui a été retiré, pour « Annuler ». */
+export async function clearItems(storeId: string, all = false): Promise<ListItem[]> {
+  const gone = (await live.items(storeId)).filter((i) => all || i.checked)
+  await remove('listItems', ...gone.map((i) => i.id))
+  return gone
 }
 
 export type FlatRow = { kind: 'aisle'; aisleId: string | null } | { kind: 'item'; item: ListItem }

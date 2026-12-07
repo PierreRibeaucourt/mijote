@@ -14,14 +14,14 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { useLiveQuery } from '../../lib/awake'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, CheckCheck, Ellipsis, Eye, EyeOff, ListRestart, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, CheckCheck, Ellipsis, Eye, EyeOff, ListRestart, ListX, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty, Header } from '../../components/Shell'
 import { Sheet, SheetAction } from '../../components/Sheet'
 import { celebrate } from '../../components/effects'
 import { toast } from '../../components/toast'
 import { Button, CheckCircle, IconButton, Strike, cx, iconProps } from '../../components/ui'
-import { applyOrder, checkAll, clearChecked, restoreItems, toggleItem, type FlatRow } from '../../lib/actions'
+import { applyOrder, checkAll, clearItems, restoreItems, toggleItem, type FlatRow } from '../../lib/actions'
 import { live } from '../../lib/db'
 import { buzz, chord, softTick, tick } from '../../lib/feedback'
 import { useDock } from '../../lib/hooks'
@@ -103,10 +103,10 @@ export function ListScreen({ storeId }: { storeId?: string }) {
     )
   }
 
-  const onClear = async () => {
+  const onClear = async (all = false) => {
     if (!store) return
     setMenu(false)
-    const removed = await clearChecked(store.id)
+    const removed = await clearItems(store.id, all)
     if (removed.length)
       toast(`${removed.length} article${removed.length > 1 ? 's' : ''} retiré${removed.length > 1 ? 's' : ''}`, {
         label: 'Annuler',
@@ -157,7 +157,7 @@ export function ListScreen({ storeId }: { storeId?: string }) {
             className="flex flex-col items-center gap-3 px-6 pt-6 pb-2 text-center"
           >
             <div className="font-display text-[22px] font-medium tracking-tight">Courses terminées</div>
-            <Button variant="primary" onClick={onClear}>
+            <Button variant="primary" onClick={() => void onClear()}>
               Vider les articles cochés
             </Button>
           </motion.div>
@@ -199,9 +199,14 @@ export function ListScreen({ storeId }: { storeId?: string }) {
             Tout décocher
           </SheetAction>
         )}
-        <SheetAction icon={<Trash2 {...iconProps} />} onClick={onClear} detail={done || undefined}>
+        <SheetAction icon={<Trash2 {...iconProps} />} onClick={() => void onClear()} detail={done || undefined}>
           Vider les articles cochés
         </SheetAction>
+        {total > 0 && (
+          <SheetAction icon={<ListX {...iconProps} />} onClick={() => void onClear(true)} detail={total}>
+            Vider la liste
+          </SheetAction>
+        )}
         <SheetAction
           icon={<Pencil {...iconProps} />}
           onClick={() => {
