@@ -62,7 +62,7 @@ export function AddMealSheet({
       {title && (
         <>
           <SheetAction icon={<Plus {...iconProps} />} onClick={() => void add({ title })}>
-            Ajouter « {title} »
+            Ajouter « {title} »
           </SheetAction>
           <SheetAction
             icon={<FilePlus2 {...iconProps} />}
@@ -71,7 +71,7 @@ export function AddMealSheet({
               if (m) navigate(`recettes/nouvelle?titre=${encodeURIComponent(title)}&repas=${m.id}`)
             }}
           >
-            Créer la recette « {title} »
+            Créer la recette « {title} »
           </SheetAction>
         </>
       )}

@@ -191,9 +191,9 @@ function stepTitle(text: string): string | null {
 
 // --- Lecture du texte -------------------------------------------------------
 
-function parseText(input: string): ParsedRecipe | null {
+function parseText(input: string, partial = false): ParsedRecipe | null {
   const lines = toLines(input)
-  if (!lines.length) return null
+  if (!lines.length && !partial) return null
   const hasMdHeading = lines.some((l) => l.heading >= 1 && l.heading <= 6)
 
   let section: Section = 'head'
@@ -331,10 +331,10 @@ function parseText(input: string): ParsedRecipe | null {
   }
   const ingredientGroups = groups.filter((g) => g.items.length > 0)
   const cleanSteps = steps.filter((s) => s.text)
-  if (!ingredientGroups.length && !cleanSteps.length) return null
+  if (!ingredientGroups.length && !cleanSteps.length && !partial) return null
 
   return {
-    title: title || 'Nouvelle recette',
+    title: title || (partial ? '' : 'Nouvelle recette'),
     description: desc.join(' ').trim() || undefined,
     ...meta,
     ingredientGroups,
@@ -458,6 +458,14 @@ function tryJson(input: string): ParsedRecipe | null {
 export function parseRecipe(input: string): ParsedRecipe | null {
   if (!input.trim()) return null
   return tryJson(input) ?? parseText(input)
+}
+
+/**
+ * Relit le texte de l'éditeur, même incomplet : sans titre, sans ingrédient ni étape.
+ * Une recette en cours d'écriture doit toujours pouvoir revenir en fiche.
+ */
+export function parseDraft(input: string): ParsedRecipe {
+  return tryJson(input) ?? parseText(input, true)!
 }
 
 /** Le texte n'est qu'un lien : on ne peut pas le lire sans serveur. */

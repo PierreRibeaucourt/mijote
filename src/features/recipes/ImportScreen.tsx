@@ -72,7 +72,7 @@ export function ImportScreen() {
           {text.trim() && !parsed && (
             <p className="mt-3 px-2 text-[15px] text-ink-2">
               {isOnlyUrl(text)
-                ? "Ce lien ne peut pas être lu. Dans Claude, fais un appui long sur la réponse, choisis « Copier », puis colle le texte ici."
+                ? "Ce lien ne peut pas être lu. Dans Claude, fais un appui long sur la réponse, choisis « Copier », puis colle le texte ici."
                 : 'Je ne trouve pas de recette dans ce texte : il me faut au moins des ingrédients ou des étapes.'}
             </p>
           )}

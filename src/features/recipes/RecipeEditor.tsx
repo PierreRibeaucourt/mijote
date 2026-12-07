@@ -9,7 +9,7 @@ import { recipeFromParsed, saveRecipe, storePhoto, updateMeal } from '../../lib/
 import { db } from '../../lib/db'
 import { usePhotoUrl } from '../../lib/hooks'
 import { parseIngredient } from '../../lib/ingredient'
-import { parseRecipe, type ParsedRecipe } from '../../lib/recipeParser'
+import { parseDraft, type ParsedRecipe } from '../../lib/recipeParser'
 import { recipeToText } from '../../lib/recipeText'
 import { goBack, goUp, navigate } from '../../lib/router'
 import { uid } from '../../lib/text'
@@ -28,6 +28,13 @@ function blank(title = ''): Recipe {
     createdAt: Date.now(),
     updatedAt: 0,
   }
+}
+
+/** La fiche garde toujours une ligne d'ingrédient et une étape à remplir. */
+function withRows(d: Recipe): Recipe {
+  if (!d.ingredientGroups.length) d.ingredientGroups = [{ id: uid(), items: [emptyIngredient()] }]
+  if (!d.steps.length) d.steps = [{ id: uid(), text: '' }]
+  return d
 }
 
 /** Nettoie le brouillon : lignes vides retirées, ingrédients relus. */
@@ -58,6 +65,7 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
   const [draft, setDraft] = useState<Recipe | null>(null)
   const [mode, setMode] = useState<'form' | 'text'>('form')
   const [text, setText] = useState('')
+  const [textBase, setTextBase] = useState('')
   const [saving, setSaving] = useState(false)
   const mealId = query.get('repas')
   const focusNext = useRef<string | null>(null)
@@ -101,33 +109,23 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
     else inputs.current.delete(key)
   }
 
+  /** Le brouillon tel que le texte le décrit ; texte inchangé, la fiche reste telle quelle. */
+  const fromText = () => (text === textBase ? draft : withRows(recipeFromParsed(parseDraft(text), draft)))
+
   const switchMode = (m: 'form' | 'text') => {
     if (m === mode) return
     if (m === 'text') {
-      setText(recipeToText(finalize(draft)))
-      setMode('text')
-      return
+      const t = recipeToText(finalize(draft))
+      setText(t)
+      setTextBase(t)
+    } else {
+      setDraft(fromText())
     }
-    const p = parseRecipe(text)
-    if (!p) {
-      toast('Le texte ne ressemble pas à une recette')
-      return
-    }
-    setDraft(recipeFromParsed(p, draft))
-    setMode('form')
+    setMode(m)
   }
 
   const save = async () => {
-    let d = draft
-    if (mode === 'text') {
-      const p = parseRecipe(text)
-      if (!p) {
-        toast('Le texte ne ressemble pas à une recette')
-        return
-      }
-      d = recipeFromParsed(p, draft)
-    }
-    const final = finalize(d)
+    const final = finalize(mode === 'text' ? fromText() : draft)
     if (!final.title) {
       toast('Donne un nom à la recette')
       inputs.current.get('title')?.focus()
@@ -295,7 +293,7 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
 
             <section>
               <SectionTitle>Ingrédients</SectionTitle>
-              <p className="mt-1 mb-3 text-[14px] text-ink-3">Une ligne par ingrédient, par exemple « 200 g de farine ».</p>
+              <p className="mt-1 mb-3 text-[14px] text-ink-3">Une ligne par ingrédient, par exemple « 200 g de farine ».</p>
               {draft.ingredientGroups.map((g, gi) => (
                 <div key={g.id} className="mb-5">
                   {(draft.ingredientGroups.length > 1 || g.name) && (

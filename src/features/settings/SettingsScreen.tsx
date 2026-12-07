@@ -188,7 +188,7 @@ export function SettingsScreen() {
           ) : (
             <p className="text-[15px] leading-relaxed text-ink-2">
               {isAndroid()
-                ? 'Pour installer Mijote : menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».'
+                ? 'Pour installer Mijote : menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».'
                 : 'Sur ordinateur, Chrome et Edge proposent l’installation dans la barre d’adresse.'}
             </p>
           )}

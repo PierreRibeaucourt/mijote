@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseIngredient } from './ingredient'
 import { addAmounts, formatIngredientParts, scaleAmount, formatAmount } from './quantity'
-import { parseRecipe } from './recipeParser'
+import { parseDraft, parseRecipe } from './recipeParser'
 import { recipeToText } from './recipeText'
 import { guessKind } from './aisles'
 import { findDurations, inflect, parseDuration, productKey } from './text'
@@ -255,5 +255,17 @@ describe('recettes', () => {
 
   it('refuse un texte qui n’est pas une recette', () => {
     expect(parseRecipe('Bonjour, comment ça va ?')).toBeNull()
+  })
+
+  it('relit un brouillon incomplet sans le refuser', () => {
+    const vide = parseDraft('# \nPour 4 personnes\n\n## Ingrédients\n\n## Étapes')
+    expect(vide.title).toBe('')
+    expect(vide.servings).toBe(4)
+    expect(vide.ingredientGroups).toEqual([])
+    expect(vide.steps).toEqual([])
+    expect(parseDraft('').title).toBe('')
+    const titre = parseDraft('# Pâtes au pesto\nPour 2 personnes\n\n## Ingrédients\n\n## Étapes')
+    expect(titre.title).toBe('Pâtes au pesto')
+    expect(titre.servings).toBe(2)
   })
 })

@@ -78,7 +78,7 @@ export function InstallBanner() {
       </Button>
     )
   } else {
-    text = 'Pour installer Mijote : menu ⋮, puis « Ajouter à l’écran d’accueil ».'
+    text = 'Pour installer Mijote : menu ⋮, puis « Ajouter à l’écran d’accueil ».'
     action = null
   }
 
