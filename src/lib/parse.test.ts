@@ -289,11 +289,43 @@ describe('recettes', () => {
   it('ne range jamais l’intertitre des étapes parmi les ingrédients', () => {
     const avec = (h: string) =>
       parseRecipe(`Gratin\n\nIngrédients\n- 500 g de pommes de terre\n- 20 cl de crème\n${h}\n1. Éplucher.\n2. Cuire 45 min.`)!
-    for (const h of ['ETAPES', 'ÉTAPES', 'Étapes de préparation', 'ETAPES DE LA RECETTE', 'Préparation de la recette', '- ETAPES', '• Étapes', '\u200bÉTAPES']) {
+    for (const h of [
+      'ETAPES',
+      'ÉTAPES',
+      'Étapes de préparation',
+      'ETAPES DE LA RECETTE',
+      'ÉTAPES DE CUISSON',
+      'Préparation de la recette',
+      '- ETAPES',
+      '• Étapes',
+      '1. ÉTAPES',
+      '**2. Étapes**',
+      '## Étapes de préparation détaillées pour un gratin réussi',
+      '​ÉTAPES',
+    ]) {
       const r = avec(h)
       expect(r.ingredientGroups.flatMap((g) => g.items.map((i) => i.raw)), h).toEqual(['500 g de pommes de terre', '20 cl de crème'])
+      expect(r.ingredientGroups.every((g) => !g.name), h).toBe(true)
       expect(r.steps.length, h).toBe(2)
     }
+  })
+
+  it('range les notes dans les astuces, pas dans les étapes', () => {
+    for (const h of ['NOTES', 'NOTES DU CHEF', '## Mes notes', 'Quelques notes', 'Bon à savoir', '3. Notes', 'Notes et astuces']) {
+      const r = parseRecipe(`# Riz\n\n## Ingrédients\n- 200 g de riz\n\n## Étapes\n1. Rincer.\n2. Cuire 12 min.\n\n${h}\nSe garde 2 jours.`)!
+      expect(r.steps.map((s) => s.text), h).toEqual(['Rincer.', 'Cuire 12 min.'])
+      expect(r.tips, h).toEqual(['Se garde 2 jours.'])
+    }
+  })
+
+  it('garde les groupes, les titres d’étape et les ingrédients qui ressemblent à un intertitre', () => {
+    const r = parseRecipe(
+      '# Tarte\n## Ingrédients\n### Pour la pâte\n- 200 g de farine\n- Préparation pour flan\n## Étapes\n### Étape 1 : Préparer la pâte\nMélanger.\n### Étape 2 : Garnir\nDisposer.\n3. Conseil : ne pas trop cuire.',
+    )!
+    expect(r.ingredientGroups[0].name).toBe('Pour la pâte')
+    expect(r.ingredientGroups[0].items.map((i) => i.raw)).toEqual(['200 g de farine', 'Préparation pour flan'])
+    expect(r.steps.map((s) => s.title)).toEqual(['Préparer la pâte', 'Garnir', undefined])
+    expect(r.steps[2].text).toBe('Conseil : ne pas trop cuire.')
   })
 
   it('lit une recette copiée depuis un site', () => {

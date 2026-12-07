@@ -107,9 +107,33 @@ function toLines(input: string): Line[] {
 
 // --- Classement --------------------------------------------------------------
 
+/** « Étape 2 », « Étape 2 : Cuire » : une étape, pas l'intertitre des étapes. */
+const STEP_HEAD = /^(etape|step)\s*\d{1,2}\b/
+
+/** Mots qui annoncent une partie, même précédés d'un ou deux mots : « Mes notes », « Étapes de cuisson ». */
+const LOOSE: [Section, string][] = [
+  ['ingredients', 'ingredients?'],
+  ['steps', 'etapes?|instructions?|realisation|deroulement'],
+  ['tips', 'notes?|astuces?|conseils?|remarques?|variantes?|bon a savoir|a savoir|le petit plus|pour aller plus loin'],
+]
+
+/**
+ * Partie annoncée par une ligne courte, en dehors des intertitres exacts : « NOTES DU CHEF »,
+ * « 1. ÉTAPES », « Quelques notes ». Une ligne qui commence par « Pour » reste un groupe d'ingrédients.
+ */
+function looseClass(text: string, maxWords: number): Section | null {
+  const t = norm(text)
+    .replace(/^\d{1,2}\s*[.)\-–—]\s*/, '')
+    .replace(/[:.!\s]+$/, '')
+  if (!t || t.split(/\s+/).length > maxWords || /^pour\b/.test(t) || STEP_HEAD.test(t)) return null
+  for (const [cls, words] of LOOSE) if (new RegExp(String.raw`^(\S+\s+){0,2}(${words})\b`).test(t)) return cls
+  return null
+}
+
 function classify(text: string): Section | null {
   const t = norm(text).replace(/[:.\s]+$/, '')
   if (/^(preparation|cuisson|repos)\s*:\s*\d/.test(t)) return null
+  if (STEP_HEAD.test(t)) return 'steps'
   if (/^(les\s+)?ingredients?\b|^liste des ingredients|^ce qu'il (vous|te) faut|^il (vous|te) faut/.test(t)) {
     return 'ingredients'
   }
@@ -142,8 +166,6 @@ const PLAIN_HEADING =
 /** « 6 personnes », « Pour 4 personnes » seul sur sa ligne, sous l'intertitre des ingrédients. */
 const SERVINGS_LINE = /^(pour\s+)?\d+(\s*a\s*\d+)?\s*(personnes?|pers\.?|portions?|parts?|convives)$/
 
-/** « Étape 2 » seul sur sa ligne, comme sur les sites de recettes : le texte suit en dessous. */
-const STEP_LABEL = /^(etape|step)\s*\d{1,2}\s*[:.]?$/
 
 const isPlainHeading = (text: string) => PLAIN_HEADING.test(norm(text).replace(/[:.\s]+$/, ''))
 
@@ -247,15 +269,33 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
   for (const line of lines) {
     const { text } = line
     const plain = !line.bullet && line.number === undefined
+    // Le titre de la recette d'abord : « Mes notes de cuisine » peut en être un.
+    const looseOk: boolean = section !== 'head' || !!title
+    // « ÉTAPES DE CUISSON », « - ÉTAPES », « 2. NOTES » : une ligne courte qui ouvre la partie suivante.
+    const opens =
+      looseOk && !/[.,;]$/.test(text) && !/:\s*\S/.test(text) && (looseClass(text, 5) ?? section) !== section
     const headingLike =
-      line.heading > 0 ||
-      (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text))) ||
-      // « - ÉTAPES » au bout de la liste d'ingrédients : c'est l'intertitre suivant, pas un ingrédient.
-      (line.bullet && isPlainHeading(text) && classify(text) !== section)
+      line.heading > 0 || opens || (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text)))
+
+    // « Étape 2 » seul sur sa ligne, comme sur les sites de recettes : le texte suit en dessous.
+    if (plain && title && /^(etape|step)\s*\d{1,2}\s*[:.]?$/.test(norm(text))) {
+      section = 'steps'
+      sawSections = true
+      group = null
+      newStep({})
+      continue
+    }
 
     if (headingLike) {
-      const cls = classify(text)
-      if (cls) {
+      const cls: Section | null = classify(text) ?? (looseOk ? looseClass(text, 10) : null)
+      // « ### Étape 1 : Préparer la pâte » ouvre une étape, avec son titre.
+      const stepHead = cls === 'steps' && STEP_HEAD.test(norm(text))
+      if (stepHead && section !== 'steps') {
+        section = 'steps'
+        sawSections = true
+        group = null
+      }
+      if (cls && !stepHead) {
         if (cls === 'ingredients') readMeta(text, meta)
         if (cls === 'steps') readMeta(text, meta)
         section = cls
@@ -329,10 +369,6 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
 
     if (section === 'steps') {
       if (isClosing(text)) continue
-      if (plain && STEP_LABEL.test(norm(text))) {
-        newStep({})
-        continue
-      }
       if (line.number !== undefined || line.bullet) {
         newStep(line.boldLead ? { title: line.boldLead.title, text: line.boldLead.rest } : { text })
         continue
