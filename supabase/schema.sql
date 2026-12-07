@@ -43,6 +43,10 @@ create trigger records_touch
 
 alter table public.records enable row level security;
 
+-- Les projets Supabase récents n'ouvrent plus les tables d'office aux comptes :
+-- on donne l'accès aux utilisateurs connectés, les règles ci-dessous filtrent par compte.
+grant select, insert, update, delete on public.records to authenticated;
+
 drop policy if exists "records: lecture" on public.records;
 create policy "records: lecture" on public.records
   for select to authenticated

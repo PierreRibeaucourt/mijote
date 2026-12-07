@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { dropEmptyDefaultStore } from './actions'
 import { clearLocalData, getMeta, setMeta } from './db'
 import { supabase } from './supabase'
 import { enqueueAll, startSync, stopSync } from './sync'
@@ -47,7 +48,10 @@ async function adopt(session: Session | null) {
     // Données d'un autre compte sur cet appareil : on repart de zéro.
     if (owner && owner !== 'local') await clearLocalData()
     await setMeta('owner', uid)
-    if (!owner || owner === 'local') await enqueueAll()
+    if (!owner || owner === 'local') {
+      await dropEmptyDefaultStore()
+      await enqueueAll()
+    }
   }
   localStorage.removeItem(LOCAL_KEY)
   startSync(uid)

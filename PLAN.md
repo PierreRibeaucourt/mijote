@@ -1,6 +1,6 @@
 # Mijote : plan de la V1
 
-> État au 7 décembre 2026 : **la V1 est codée et en ligne**, sans compte pour l'instant. Reste à brancher Supabase (section 2), puis l'essai complet sur le téléphone (fin de la section 8).
+> État au 7 décembre 2026 : **la V1 est en ligne, avec les comptes et la synchro Supabase**. La synchro a été vérifiée de bout en bout sur deux appareils simulés. Reste l'essai complet sur le téléphone (fin de la section 8).
 
 ---
 
@@ -321,7 +321,7 @@ Chaque phase se termine par une mise en ligne utilisable.
 - [x] Regroupement des doublons (unités compatibles : g et kg, ml, cl et l).
 
 **Phase 2 : comptes et synchro**
-- [x] Écrans de compte avec Supabase, et le mode sans compte. *(Codés ; à essayer une fois Supabase configuré.)*
+- [x] Écrans de compte avec Supabase, et le mode sans compte. *(Vérifiés contre le vrai projet : connexion, temps réel, photos, hors ligne, passage d'un usage sans compte à un compte.)*
 - [x] Moteur de synchro (envoi, récupération, temps réel), données par défaut créées après la première récupération, indicateur. *(Codé ; jamais essayé contre une vraie base.)*
 - [x] Variables de build dans la GitHub Action.
 - **Livrable : la liste de courses synchronisée entre l'ordi et le téléphone, à essayer en vrai au magasin.**

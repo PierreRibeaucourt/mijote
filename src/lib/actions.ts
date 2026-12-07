@@ -11,16 +11,29 @@ import type { Aisle, ItemSource, ListItem, Meal, ProductAisle, Recipe, Slot, Sto
 let ensuring: Promise<void> | null = null
 
 /** Il faut au moins un magasin pour avoir une liste. */
+const DEFAULT_STORE = 'Supermarché'
+
 export function ensureDefaults(): Promise<void> {
   ensuring ??= (async () => {
     const count = await db.stores.filter((s) => !s.deleted).count()
     if (count === 0) {
-      await put('stores', { id: uid(), name: 'Supermarché', order: 0, aisles: defaultAisles(), updatedAt: 0 })
+      await put('stores', { id: uid(), name: DEFAULT_STORE, order: 0, aisles: defaultAisles(), updatedAt: 0 })
     }
   })().finally(() => {
     ensuring = null
   })
   return ensuring
+}
+
+/**
+ * Avant de rejoindre un compte depuis un usage sans compte : la liste créée d'office,
+ * restée vide, ne part pas. Sinon chaque appareil ajouterait la sienne au compte.
+ */
+export async function dropEmptyDefaultStore() {
+  const stores = await db.stores.filter((s) => !s.deleted && s.name === DEFAULT_STORE).toArray()
+  for (const s of stores) {
+    if (!(await db.listItems.where('storeId').equals(s.id).count())) await db.stores.delete(s.id)
+  }
 }
 
 export async function createStore(name: string): Promise<Store> {
