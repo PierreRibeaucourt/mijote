@@ -30,7 +30,7 @@ export function ListsScreen() {
     <div>
       <Header title="Listes" />
       <main className="mx-auto max-w-3xl px-4 pt-2 pb-[calc(var(--bottom)+32px)] md:px-8">
-        <div className="grid gap-3 md:grid-cols-2 md:gap-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
           {(stores ?? []).map((s, i) => (
             <ListCard key={s.id} store={s} items={items.filter((it) => it.storeId === s.id)} index={i} />
           ))}
@@ -80,7 +80,7 @@ function ListCard({ store, items, index }: { store: Store; items: ListItem[]; in
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(index, 12) * 0.03, type: 'spring', stiffness: 380, damping: 32 }}
       whileTap={{ scale: 0.98 }}
-      className="block w-full rounded-3xl bg-surface px-5 pt-4 pb-[18px] text-left"
+      className="block w-full min-w-0 rounded-3xl bg-surface px-5 pt-4 pb-[18px] text-left"
     >
       <div className="flex items-baseline gap-3">
         <span className="min-w-0 flex-1 truncate font-display text-[20px] font-medium tracking-tight">{store.name}</span>
