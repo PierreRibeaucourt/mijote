@@ -13,7 +13,15 @@ export function UpdateToast() {
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_url, reg) {
-      if (reg) setInterval(() => void reg.update(), 60 * 60 * 1000)
+      if (!reg) return
+      setInterval(() => void reg.update(), 60 * 60 * 1000)
+      // Sur téléphone, l'app reste souvent en arrière-plan : on regarde aussi à chaque retour dedans.
+      let last = Date.now()
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || Date.now() - last < 60_000) return
+        last = Date.now()
+        void reg.update()
+      })
     },
   })
   return (
