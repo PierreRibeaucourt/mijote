@@ -222,6 +222,35 @@ describe('recettes', () => {
     expect(r.steps).toHaveLength(2)
   })
 
+  it('reconnaît les intertitres écrits seuls sur leur ligne', () => {
+    const r = parseRecipe(
+      [
+        'Risotto aux champignons',
+        '',
+        'Pour 4 personnes',
+        '',
+        'Ingrédients',
+        '- 300 g de riz arborio',
+        '- 1 oignon',
+        '',
+        'Étapes',
+        '1. Émincer l’oignon.',
+        '2. Cuire le riz.',
+        '',
+        'Conseils',
+        'Servir aussitôt.',
+      ].join('\n'),
+    )!
+    expect(r.title).toBe('Risotto aux champignons')
+    expect(r.description).toBeUndefined()
+    expect(r.servings).toBe(4)
+    expect(r.ingredientGroups[0].items.map((i) => i.name)).toEqual(['riz arborio', 'oignon'])
+    expect(r.steps.map((s) => s.text)).toEqual(['Émincer l’oignon.', 'Cuire le riz.'])
+    expect(r.tips).toEqual(['Servir aussitôt.'])
+    // Un titre de recette qui commence par un mot de section reste le titre.
+    expect(parseRecipe('Recette des crêpes\n- 250 g de farine\n1. Mélanger.')!.title).toBe('Recette des crêpes')
+  })
+
   it('lit le JSON schema.org', () => {
     const r = parseRecipe(
       JSON.stringify({

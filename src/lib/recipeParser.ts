@@ -130,6 +130,16 @@ function classify(text: string): Section | null {
   return null
 }
 
+/**
+ * Intertitre écrit seul sur sa ligne, sans # ni deux-points, comme dans un texte copié
+ * depuis une réponse affichée : « Ingrédients », « Étapes », « Ingrédients (pour 4 personnes) ».
+ * La liste est stricte : une phrase qui commence par l'un de ces mots reste du texte.
+ */
+const PLAIN_HEADING =
+  /^(les\s+)?(ingredients?|preparation|etapes?|instructions?|methode|realisation|deroulement|marche a suivre|astuces?|conseils?|notes?|variantes?|remarques?|suggestions?|conservation|accompagnements?|pour servir|steps?|method|directions|tips)(\s*\(.*\)|\s+pour\s.*)?$/
+
+const isPlainHeading = (text: string) => PLAIN_HEADING.test(norm(text).replace(/[:.\s]+$/, ''))
+
 const CHATTER_START =
   /^(voici|here('|’)?s|here is|bien s[uû]r|avec plaisir|d'accord|ok\b|parfait|super|excellente?|tr[eè]s bonne id[ée]e|je te propose|je vous propose)/i
 const CHATTER_END =
@@ -229,8 +239,9 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
 
   for (const line of lines) {
     const { text } = line
+    const plain = !line.bullet && line.number === undefined
     const headingLike =
-      line.heading > 0 || (line.endsWithColon && !line.bullet && line.number === undefined && text.length < 60)
+      line.heading > 0 || (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text)))
 
     if (headingLike) {
       const cls = classify(text)
