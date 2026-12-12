@@ -8,6 +8,7 @@ import { ListScreen } from './features/list/ListScreen'
 import { ListsScreen } from './features/list/ListsScreen'
 import { CookingMode } from './features/recipes/CookingMode'
 import { ImportScreen } from './features/recipes/ImportScreen'
+import { PhotoImport } from './features/recipes/PhotoImport'
 import { RecipeEditor } from './features/recipes/RecipeEditor'
 import { RecipePage } from './features/recipes/RecipePage'
 import { RecipesScreen } from './features/recipes/RecipesScreen'
@@ -23,6 +24,7 @@ function screenFor(route: Route) {
   switch (first) {
     case 'recettes':
       if (second === 'importer') return <ImportScreen />
+      if (second === 'photo') return <PhotoImport />
       if (second === 'nouvelle') return <RecipeEditor key="new" query={route.query} />
       if (second && third === 'modifier') return <RecipeEditor key={second} id={second} query={route.query} />
       if (second && third === 'cuisiner') return <CookingMode id={second} query={route.query} />

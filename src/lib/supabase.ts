@@ -10,7 +10,9 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
  */
 const fetchWithTimeout: typeof fetch = (input, init) => {
   const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-  const timeout = AbortSignal.timeout(href.includes('/storage/v1/') ? 60_000 : 15_000)
+  // Lire une recette en photo peut prendre une bonne minute.
+  const slow = href.includes('/functions/v1/') ? 120_000 : href.includes('/storage/v1/') ? 60_000 : 15_000
+  const timeout = AbortSignal.timeout(slow)
   const own = init?.signal
   const signal = !own ? timeout : 'any' in AbortSignal ? AbortSignal.any([own, timeout]) : own
   return fetch(input, { ...init, signal })

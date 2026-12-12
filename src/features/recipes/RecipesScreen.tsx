@@ -1,17 +1,20 @@
 import { useLiveQuery } from '../../lib/awake'
 import { motion } from 'motion/react'
-import { ClipboardPaste, Plus, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Camera, ClipboardPaste, PenLine, Plus, Search } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Sheet, SheetAction } from '../../components/Sheet'
 import { Empty, Header } from '../../components/Shell'
-import { Button, IconButton, iconProps } from '../../components/ui'
+import { Button, iconProps } from '../../components/ui'
 import { recipeFromParsed, saveRecipe } from '../../lib/actions'
 import { live } from '../../lib/db'
 import { usePhotoUrl } from '../../lib/hooks'
+import { pendingPhotos } from '../../lib/photoRecipe'
 import { parseRecipe } from '../../lib/recipeParser'
 import { navigate } from '../../lib/router'
 import { SAMPLE_RECIPE } from '../../lib/sample'
 import { formatMinutes, stripAccents } from '../../lib/text'
 import type { Recipe } from '../../lib/types'
+import { PhotoInputs } from './PhotoImport'
 import { totalMinutes } from './parts'
 
 const norm = (s: string) => stripAccents(s.toLowerCase())
@@ -19,6 +22,18 @@ const norm = (s: string) => stripAccents(s.toLowerCase())
 export function RecipesScreen() {
   const recipes = useLiveQuery(live.recipes)
   const [q, setQ] = useState('')
+  const [adding, setAdding] = useState(false)
+  const camera = useRef<HTMLInputElement>(null)
+
+  // L'appareil photo s'ouvre tout de suite ; les pages suivantes s'ajoutent sur l'écran dédié.
+  const snap = () => {
+    setAdding(false)
+    camera.current?.click()
+  }
+  const onPhotos = (files: File[]) => {
+    pendingPhotos.splice(0, pendingPhotos.length, ...files)
+    navigate('recettes/photo')
+  }
 
   const shown = useMemo(() => {
     const list = [...(recipes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt)
@@ -44,16 +59,13 @@ export function RecipesScreen() {
         title="Recettes"
         actions={
           <>
-            <IconButton label="Nouvelle recette" onClick={() => navigate('recettes/nouvelle')}>
-              <Plus {...iconProps} />
-            </IconButton>
             <Button
               variant="primary"
               className="ml-1 h-9 px-3.5 text-[14px]"
-              icon={<ClipboardPaste size={16} strokeWidth={2} />}
-              onClick={() => navigate('recettes/importer')}
+              icon={<Plus size={17} strokeWidth={2} />}
+              onClick={() => setAdding(true)}
             >
-              Importer
+              Ajouter
             </Button>
           </>
         }
@@ -77,9 +89,12 @@ export function RecipesScreen() {
       <main className="mx-auto max-w-5xl px-4 pt-2 pb-[calc(var(--bottom)+32px)] md:px-8">
         {recipes && recipes.length === 0 && (
           <Empty title="Aucune recette">
-            <p>Importe une recette depuis Claude, ou écris la tienne.</p>
+            <p>Prends une recette en photo, importe-la depuis Claude, ou écris la tienne.</p>
             <div className="mt-6 flex flex-col items-center gap-2">
-              <Button variant="primary" size="lg" onClick={() => navigate('recettes/importer')}>
+              <Button variant="primary" size="lg" icon={<Camera size={18} strokeWidth={1.9} />} onClick={snap}>
+                Prendre en photo
+              </Button>
+              <Button variant="ghost" onClick={() => navigate('recettes/importer')}>
                 Importer depuis Claude
               </Button>
               <Button variant="ghost" onClick={() => navigate('recettes/nouvelle')}>
@@ -98,6 +113,33 @@ export function RecipesScreen() {
           ))}
         </div>
       </main>
+
+      <PhotoInputs camera={camera} onFiles={onPhotos} />
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Ajouter une recette">
+        <SheetAction icon={<Camera {...iconProps} />} onClick={snap}>
+          Prendre en photo
+          <span className="block text-[14px] text-ink-3">Une ou plusieurs pages, même écrites à la main</span>
+        </SheetAction>
+        <SheetAction
+          icon={<ClipboardPaste {...iconProps} />}
+          onClick={() => {
+            setAdding(false)
+            navigate('recettes/importer')
+          }}
+        >
+          Coller un texte
+          <span className="block text-[14px] text-ink-3">Depuis Claude, ChatGPT, Gemini ou un site</span>
+        </SheetAction>
+        <SheetAction
+          icon={<PenLine {...iconProps} />}
+          onClick={() => {
+            setAdding(false)
+            navigate('recettes/nouvelle')
+          }}
+        >
+          Écrire la recette
+        </SheetAction>
+      </Sheet>
     </div>
   )
 }

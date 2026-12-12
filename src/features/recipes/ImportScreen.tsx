@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, ClipboardPaste, Copy } from 'lucide-react'
+import { ArrowLeft, Camera, ClipboardPaste, Copy } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { celebrate } from '../../components/effects'
 import { toast } from '../../components/toast'
@@ -53,6 +53,9 @@ export function ImportScreen() {
             <ArrowLeft {...iconProps} />
           </IconButton>
           <h1 className="flex-1 font-display text-[24px] font-medium tracking-tight">Importer une recette</h1>
+          <IconButton label="Prendre la recette en photo" onClick={() => navigate('recettes/photo', { replace: true })}>
+            <Camera {...iconProps} />
+          </IconButton>
           {canPaste && (
             <Button icon={<ClipboardPaste size={17} strokeWidth={1.9} />} onClick={paste} className="mr-2">
               Coller
