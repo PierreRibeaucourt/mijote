@@ -76,19 +76,29 @@ Deno.serve(async (req) => {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return reply(503, { error: 'config' })
 
-  let pages: Page[]
+  let input: { pages?: Page[]; tune?: { model?: string; thinking?: string; budget?: number } }
   try {
-    pages = ((await req.json()) as { pages?: Page[] }).pages ?? []
+    input = await req.json()
   } catch {
     return reply(400, { error: 'input' })
   }
+  const pages = input.pages ?? []
   const valid = pages.filter((p) => /^image\/(jpeg|png|webp|heic|heif)$/.test(p?.mimeType) && typeof p.data === 'string')
   const size = valid.reduce((n, p) => n + p.data.length, 0)
   if (!valid.length || valid.length > MAX_PAGES || size > MAX_BYTES) return reply(400, { error: 'input' })
 
   // Lire une page n'a pas besoin d'une longue réflexion : on la réduit pour répondre en quelques secondes.
   // Les réglages diffèrent selon la génération du modèle ; s'il en refuse un, on essaie le suivant.
-  const THINKING = [{ thinkingLevel: 'low' }, { thinkingBudget: 512 }, undefined]
+  let THINKING: (object | undefined)[] = [{ thinkingLevel: 'low' }, { thinkingBudget: 512 }, undefined]
+  let models = MODELS
+  // « tune » sert à comparer les réglages (modèles Flash seulement) ; l'app ne l'envoie jamais.
+  const tune = input.tune
+  if (tune) {
+    if (tune.model && /^gemini-[\w.-]*flash[\w.-]*$/.test(tune.model)) models = [tune.model]
+    if (tune.thinking && ['minimal', 'low', 'medium', 'high'].includes(tune.thinking)) THINKING = [{ thinkingLevel: tune.thinking }]
+    else if (typeof tune.budget === 'number') THINKING = [{ thinkingBudget: Math.max(0, Math.min(8192, tune.budget)) }]
+    else if (tune.thinking === 'default') THINKING = [undefined]
+  }
   const request = (thinkingConfig?: object) => JSON.stringify({
     contents: [
       {
@@ -100,20 +110,25 @@ Deno.serve(async (req) => {
   })
 
   let last = 'gemini'
-  for (const model of MODELS) {
+  for (const model of models) {
     let res: Response | undefined
+    let used: object | undefined
+    const t0 = Date.now()
     for (const thinking of THINKING) {
+      used = thinking
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: request(thinking),
       })
-      if (res.status !== 400 || !thinking) break
+      if (res.status !== 400 || thinking === THINKING[THINKING.length - 1]) break
       console.error(model, 'refuse', JSON.stringify(thinking), (await res.text()).slice(0, 300))
     }
     if (!res) continue
     if (!res.ok) {
-      console.error(model, res.status, (await res.text()).slice(0, 500))
+      const detail = (await res.text()).slice(0, 500)
+      console.error(model, res.status, detail)
+      if (tune) return reply(502, { error: 'gemini', status: res.status, detail })
       if (res.status === 429) last = 'quota'
       if (res.status === 400 || res.status === 403) return reply(502, { error: res.status === 403 ? 'config' : 'gemini' })
       continue
@@ -125,7 +140,13 @@ Deno.serve(async (req) => {
     try {
       const recipe = JSON.parse(text ?? '')
       if (!recipe.found) return reply(422, { error: 'empty' })
-      return reply(200, { recipe, model: data.modelVersion ?? model })
+      return reply(200, {
+        recipe,
+        model: data.modelVersion ?? model,
+        thinking: used ?? null,
+        ms: Date.now() - t0,
+        usage: data.usageMetadata,
+      })
     } catch {
       console.error(model, 'réponse illisible', JSON.stringify(data).slice(0, 500))
       last = 'gemini'
