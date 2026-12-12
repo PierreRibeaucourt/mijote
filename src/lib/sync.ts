@@ -1,13 +1,16 @@
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import { ApiError, api, apiAvailable } from './api'
 import { isAwake, onAwakeChange } from './awake'
 import { coll, db, getMeta, setMeta } from './db'
-import { supabase } from './supabase'
 import { COLLECTIONS, type BaseRecord, type Collection } from './types'
 
 /**
  * Synchronisation hors ligne d'abord.
  * L'écran ne lit que la base locale ; chaque écriture entre dans une file d'envoi.
- * Ici : envoi de la file, récupération des changements, temps réel, photos.
+ * Ici : envoi de la file, récupération des changements, relevé du serveur, photos.
+ *
+ * Le serveur numérote les écritures de chaque compte (1, 2, 3…) : un appareil retient le dernier
+ * numéro reçu et demande la suite. Toutes les quelques secondes, il relève le dernier numéro du
+ * serveur ; s'il a bougé, un autre appareil a écrit, et la synchro part.
  */
 
 export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'error'
@@ -33,7 +36,7 @@ export const syncState = {
   error: () => lastError,
 }
 
-export const isSyncOn = () => userId !== null && supabase !== null
+export const isSyncOn = () => userId !== null && apiAvailable
 
 /** Appelé après chaque récupération réussie (ex. créer le premier magasin). */
 export function onPulled(cb: () => void): () => void {
@@ -94,7 +97,6 @@ async function run() {
 }
 
 async function push() {
-  const sb = supabase!
   for (;;) {
     const entries = await db.outbox.limit(200).toArray()
     if (!entries.length) return
@@ -102,11 +104,10 @@ async function push() {
       entries.map(async (e) => {
         const rec = (await coll(e.collection).get(e.id)) as BaseRecord | undefined
         const { deleted, ...data } = rec ?? { id: e.id, updatedAt: Date.now() }
-        return { user_id: userId, id: e.id, collection: e.collection, data, deleted: !rec || !!deleted }
+        return { id: e.id, collection: e.collection, data, deleted: !rec || !!deleted }
       }),
     )
-    const { error } = await sb.from('records').upsert(rows, { onConflict: 'user_id,id' })
-    if (error) throw new Error(error.message)
+    await api('push', { method: 'POST', json: { rows }, timeout: 30_000 })
     const tables = COLLECTIONS.map((c) => coll(c))
     await db.transaction('rw', [db.outbox, ...tables], async () => {
       for (const e of entries) {
@@ -126,31 +127,24 @@ interface Row {
   collection: string
   data: Record<string, unknown>
   deleted: boolean
-  updated_at: string
+  seq: number
 }
 
+/** Dernier numéro d'écriture reçu du serveur. */
+let cursor = 0
+
 async function pull() {
-  const sb = supabase!
   const cursorKey = `cursor:${userId}`
-  const cursor = await getMeta<string>(cursorKey)
-  // 30 s de recouvrement : relire une ligne ne coûte rien, en rater une si.
-  let from = cursor ? new Date(Date.parse(cursor) - 30_000).toISOString() : '1970-01-01T00:00:00Z'
-  let last = cursor
+  const saved = await getMeta<unknown>(cursorKey)
+  cursor = typeof saved === 'number' ? saved : 0
   for (;;) {
-    const { data, error } = await sb
-      .from('records')
-      .select('id,collection,data,deleted,updated_at')
-      .gt('updated_at', from)
-      .order('updated_at', { ascending: true })
-      .limit(1000)
-    if (error) throw new Error(error.message)
-    const rows = (data ?? []) as Row[]
-    if (rows.length) await apply(rows)
-    if (rows.length) last = rows[rows.length - 1].updated_at
-    if (rows.length < 1000) break
-    from = last!
+    const { rows, more } = await api<{ rows: Row[]; more: boolean }>(`pull?since=${cursor}`, { timeout: 30_000 })
+    if (!rows.length) break
+    await apply(rows)
+    cursor = rows[rows.length - 1].seq
+    await setMeta(cursorKey, cursor)
+    if (!more) break
   }
-  if (last) await setMeta(cursorKey, last)
 }
 
 async function apply(rows: Row[]) {
@@ -170,17 +164,10 @@ async function apply(rows: Row[]) {
 
 // --- Photos ----------------------------------------------------------------
 
-const photoPath = (id: string) => `${userId}/${id}.webp`
-
 async function uploadPhotos() {
-  const sb = supabase!
   const pending = await db.photos.where('uploaded').equals(0).toArray()
   for (const p of pending) {
-    const { error } = await sb.storage.from('photos').upload(photoPath(p.id), p.blob, {
-      upsert: true,
-      contentType: p.blob.type || 'image/webp',
-    })
-    if (error) throw new Error(error.message)
+    await api(`photos/${p.id}`, { method: 'PUT', body: p.blob, timeout: 60_000 })
     await db.photos.update(p.id, { uploaded: 1 })
   }
 }
@@ -193,8 +180,12 @@ export function fetchPhoto(id: string): Promise<void> {
   let p = inflight.get(id)
   if (!p) {
     p = (async () => {
-      const { data, error } = await supabase!.storage.from('photos').download(photoPath(id))
-      if (!error && data && isAwake()) await db.photos.put({ id, blob: data, uploaded: 1 })
+      try {
+        const blob = await api<Blob>(`photos/${id}`, { as: 'blob', timeout: 60_000 })
+        if (isAwake()) await db.photos.put({ id, blob, uploaded: 1 })
+      } catch {
+        // Photo pas encore arrivée sur le serveur, ou réseau coupé : elle sera redemandée.
+      }
     })().finally(() => inflight.delete(id))
     inflight.set(id, p)
   }
@@ -203,9 +194,26 @@ export function fetchPhoto(id: string): Promise<void> {
 
 // --- Cycle de vie ---------------------------------------------------------
 
-let channel: RealtimeChannel | null = null
-let interval: ReturnType<typeof setInterval> | undefined
+let poller: ReturnType<typeof setInterval> | undefined
 let offAwake: (() => void) | undefined
+let polling = false
+
+/** Toutes les 4 s, tant que l'app est à l'écran : une requête de quelques octets, sans toucher à la base. */
+const POLL_MS = 4000
+
+async function poll() {
+  if (!isSyncOn() || !isAwake() || running || polling || document.visibilityState !== 'visible' || !navigator.onLine) return
+  polling = true
+  try {
+    const { seq } = await api<{ seq: number }>('head', { timeout: 10_000 })
+    if (seq > cursor) requestSync(0)
+  } catch (e) {
+    // Une session refusée est traitée par api() ; le reste attend le prochain relevé.
+    if (!(e instanceof ApiError)) console.warn('Relevé', e)
+  } finally {
+    polling = false
+  }
+}
 
 const onOnline = () => requestSync(0)
 const onOffline = () => setStatus('offline')
@@ -214,32 +222,22 @@ const onAwake = () => {
 }
 
 export function startSync(uid: string) {
-  if (!supabase) return
+  if (!apiAvailable) return
   userId = uid
+  cursor = 0
   setStatus('idle')
-  channel?.unsubscribe()
-  channel = supabase
-    .channel(`records-${uid}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'records', filter: `user_id=eq.${uid}` }, () =>
-      requestSync(250),
-    )
-    .subscribe((s) => {
-      if (s === 'SUBSCRIBED') requestSync(0)
-    })
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
   offAwake?.()
   offAwake = onAwakeChange(onAwake)
-  clearInterval(interval)
-  interval = setInterval(() => document.visibilityState === 'visible' && requestSync(0), 120_000)
+  clearInterval(poller)
+  poller = setInterval(() => void poll(), POLL_MS)
   requestSync(0)
 }
 
 export function stopSync() {
   userId = null
-  channel?.unsubscribe()
-  channel = null
-  clearInterval(interval)
+  clearInterval(poller)
   clearTimeout(timer)
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)

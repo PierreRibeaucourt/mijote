@@ -1,0 +1,24 @@
+# Mijote : l'app (fichiers de vite build) et son API dans /api.
+Options -Indexes
+
+<IfModule mod_headers.c>
+  # Rien à indexer : l'app ne montre rien sans compte.
+  Header always set X-Robots-Tag "noindex, nofollow"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "same-origin"
+  Header always set X-Frame-Options "DENY"
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # Le service worker et la page d'entrée sont relus à chaque visite : c'est par eux qu'arrivent les mises à jour.
+  <FilesMatch "^(sw\.js|index\.html|manifest\.webmanifest|registerSW\.js)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # Les fichiers de assets/ ont leur empreinte dans le nom : ils ne changent jamais.
+  <If "%{REQUEST_URI} =~ m#^/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>
+
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]

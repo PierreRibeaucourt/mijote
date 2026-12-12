@@ -1,5 +1,4 @@
-import { FunctionsHttpError } from '@supabase/supabase-js'
-import { supabase } from './supabase'
+import { ApiError, api, apiAvailable, storedSession } from './api'
 import type { Nutrition, Recipe } from './types'
 
 /**
@@ -39,9 +38,7 @@ export function formatWeight(g: number): string {
 const MESSAGES: Record<string, string> = {
   offline: 'Il faut du réseau pour calculer les calories.',
   local: 'Connecte-toi à ton compte pour calculer les calories.',
-  // Une fonction pas encore mise à jour ne connaît que les photos et refuse la demande.
   config: "Le calcul des calories n'est pas encore activé.",
-  input: "Le calcul des calories n'est pas encore activé.",
   quota: 'La limite gratuite du jour est atteinte. Réessaie demain.',
   auth: 'Ta session a expiré. Reconnecte-toi puis réessaie.',
 }
@@ -55,33 +52,29 @@ interface Answer {
 
 /** Demande l'estimation à Gemini, et la met au propre : c'est l'app qui fait les additions. */
 export async function estimateCalories(r: Recipe): Promise<Nutrition> {
-  if (!supabase) throw new CaloriesError(MESSAGES.local)
+  if (!apiAvailable || !storedSession()) throw new CaloriesError(MESSAGES.local)
   if (!navigator.onLine) throw new CaloriesError(MESSAGES.offline)
-  if (!(await supabase.auth.getSession()).data.session) throw new CaloriesError(MESSAGES.local)
   const ingredients = r.ingredientGroups.flatMap((g) =>
     g.items.map((i) => (g.name ? `${i.raw.trim()} (${g.name})` : i.raw.trim())).filter(Boolean),
   )
   if (!ingredients.length) throw new CaloriesError("Ajoute d'abord les ingrédients de la recette.")
 
-  const { data, error } = await supabase.functions.invoke<{ calories: Answer }>('lire-recette', {
-    body: {
+  let answer: Answer
+  try {
+    const body = {
       calories: {
         title: r.title,
         servings: r.servings,
         ingredients,
         steps: r.steps.map((s) => [s.title, s.text].filter(Boolean).join(' : ')),
       },
-    },
-  })
-  if (error || !data?.calories) {
-    let code = 'gemini'
-    if (error instanceof FunctionsHttpError) {
-      const res = error.context as Response
-      code = res.status === 404 ? 'config' : ((await res.json().catch(() => null))?.error ?? code)
-    } else if (!navigator.onLine) code = 'offline'
+    }
+    answer = (await api<{ calories: Answer }>('gemini', { method: 'POST', json: body, timeout: 120_000 })).calories
+  } catch (e) {
+    const code = e instanceof ApiError ? (e.status === 404 ? 'config' : e.code) : 'gemini'
     throw new CaloriesError(MESSAGES[code] ?? "Le calcul n'a pas abouti. Réessaie dans un instant.")
   }
-  return toNutrition(data.calories, nutritionBasis(r))
+  return toNutrition(answer, nutritionBasis(r))
 }
 
 /** Écarte les valeurs absurdes : pas de poids négatif, rien au-dessus de l'huile (900 kcal pour 100 g). */

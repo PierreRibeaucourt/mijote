@@ -4,3 +4,7 @@ dev-dist
 .env.local
 *.local
 shots
+
+# Serveur o2switch : réglages (secrets) et photos, jamais dans le dépôt
+server/config.php
+server/data/

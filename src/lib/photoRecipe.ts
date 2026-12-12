@@ -1,7 +1,6 @@
-import { FunctionsHttpError } from '@supabase/supabase-js'
 import { parseIngredient } from './ingredient'
 import { recipeToText } from './recipeText'
-import { supabase } from './supabase'
+import { ApiError, api, apiAvailable, storedSession } from './api'
 
 /** Pages prises depuis la liste des recettes, en attendant l'écran « Recette en photo ». */
 export const pendingPhotos: File[] = []
@@ -49,20 +48,16 @@ export class PhotoReadError extends Error {}
 
 /** Envoie les pages à lire, et renvoie la recette au format texte de l'import. */
 export async function readRecipePhotos(files: Blob[]): Promise<string> {
-  if (!supabase) throw new PhotoReadError(MESSAGES.local)
+  if (!apiAvailable || !storedSession()) throw new PhotoReadError(MESSAGES.local)
   if (!navigator.onLine) throw new PhotoReadError(MESSAGES.offline)
-  if (!(await supabase.auth.getSession()).data.session) throw new PhotoReadError(MESSAGES.local)
   const pages = await Promise.all(files.map(prepare))
-  const { data, error } = await supabase.functions.invoke<{ recipe: ReadRecipe }>('lire-recette', { body: { pages } })
-  if (error) {
-    let code = 'gemini'
-    if (error instanceof FunctionsHttpError) {
-      const res = error.context as Response
-      code = res.status === 404 ? 'config' : ((await res.json().catch(() => null))?.error ?? code)
-    } else if (!navigator.onLine) code = 'offline'
+  let r: ReadRecipe
+  try {
+    r = (await api<{ recipe: ReadRecipe }>('gemini', { method: 'POST', json: { pages }, timeout: 120_000 })).recipe
+  } catch (e) {
+    const code = e instanceof ApiError ? (e.status === 404 ? 'config' : e.code) : 'gemini'
     throw new PhotoReadError(MESSAGES[code] ?? "La lecture n'a pas abouti. Réessaie dans un instant.")
   }
-  const r = data!.recipe
   const groups = r.ingredientGroups
     .map((g, i) => ({
       id: String(i),

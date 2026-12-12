@@ -17,6 +17,7 @@ import { signOut, syncAvailable, useAuth } from '../../lib/session'
 import { resyncAll, syncState } from '../../lib/sync'
 import { COLLECTIONS, type Collection, type Store } from '../../lib/types'
 import { StoreEditor } from '../list/StoreEditor'
+import { LegacyImport } from './LegacyImport'
 import { Instruction } from '../recipes/ImportScreen'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -114,6 +115,7 @@ export function SettingsScreen() {
                 <div className="text-ink-2">{SYNC_TEXT[sync]}</div>
                 {sync === 'error' && <div className="text-[13px] text-ink-3">{syncState.error()}</div>}
               </Row>
+              <LegacyImport email={auth.email} />
               {confirmOut ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="flex-1 text-[15px] text-ink-2">Tes données resteront dans ton compte, pas sur cet appareil.</span>

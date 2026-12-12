@@ -1,0 +1,7 @@
+# Toutes les adresses /api/... passent par index.php.
+RewriteEngine On
+# Certains serveurs ne transmettent pas l'en-tête Authorization à PHP : on le recopie.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]
