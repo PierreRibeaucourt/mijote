@@ -3,6 +3,7 @@
 //   php bin/code.php invitation            un code pour créer un compte (valable 7 jours)
 //   php bin/code.php mot-de-passe EMAIL    un code pour choisir un nouveau mot de passe (24 heures)
 //   php bin/code.php comptes               les comptes existants
+//   php bin/code.php supprimer EMAIL       supprime un compte et ses données (compte d'essai)
 // Dans l'app : « Créer un compte », puis l'e-mail, le mot de passe voulu et le code.
 declare(strict_types=1);
 require __DIR__ . '/../src/lib.php';
@@ -24,7 +25,19 @@ if ($what === 'invitation') {
                 FROM users u LEFT JOIN tokens t ON t.user_id = u.id GROUP BY u.id ORDER BY u.created_at') as $u) {
         echo "{$u['email']}  créé le {$u['created_at']}  {$u['objets']} objets  {$u['sessions']} appareil(s) connecté(s)\n";
     }
+} elseif ($what === 'supprimer') {
+    $email = norm_email($argv[2] ?? '');
+    $u = one('SELECT id FROM users WHERE email = ?', [$email]);
+    if (!$u) {
+        fwrite(STDERR, "Aucun compte avec cet e-mail.\n");
+        exit(1);
+    }
+    q('DELETE FROM users WHERE id = ?', [$u['id']]);
+    $dir = rtrim(config()['photos_dir'], '/') . '/' . $u['id'];
+    foreach (glob("$dir/*") ?: [] as $f) unlink($f);
+    if (is_dir($dir)) rmdir($dir);
+    echo "Compte $email supprimé, avec ses données et ses photos.\n";
 } else {
-    fwrite(STDERR, "Usage : php bin/code.php invitation | mot-de-passe EMAIL | comptes\n");
+    fwrite(STDERR, "Usage : php bin/code.php invitation | mot-de-passe EMAIL | comptes | supprimer EMAIL\n");
     exit(1);
 }
