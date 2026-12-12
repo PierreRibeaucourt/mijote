@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { dropEmptyDefaultStore } from './actions'
 import { dropDefaultPantry } from './pantry'
 import { clearLocalData, getMeta, setMeta } from './db'
-import { supabase } from './supabase'
+import { AUTH_STORAGE_KEY, supabase } from './supabase'
 import { enqueueAll, startSync, stopSync } from './sync'
 
 export type Auth =
@@ -66,12 +66,29 @@ export async function initSession() {
     set({ status: 'local' })
     return
   }
-  const { data } = await supabase.auth.getSession()
-  await adopt(data.session)
-  supabase.auth.onAuthStateChange((_event, session) => {
+  // Session gardée sur l'appareil : on ouvre tout de suite, même hors connexion. Sans réseau,
+  // Supabase ne peut pas renouveler un jeton expiré et ne rend aucune session : il réessaie
+  // seul quand le réseau revient. Seule une vraie déconnexion (SIGNED_OUT) ferme l'accès.
+  const known = storedUser()
+  if (known && (await getMeta<string>('owner')) === known.userId) {
+    startSync(known.userId)
+    set({ status: 'signedIn', ...known })
+  }
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (!session && event !== 'SIGNED_OUT' && auth.status === 'signedIn') return
     // Hors du rappel : Supabase déconseille d'appeler son client depuis ce rappel.
     setTimeout(() => void adopt(session), 0)
   })
+}
+
+/** Compte de la session enregistrée par Supabase sur l'appareil, lu sans réseau. */
+function storedUser(): { userId: string; email: string } | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null')
+    return s?.user?.id ? { userId: s.user.id, email: s.user.email ?? '' } : null
+  } catch {
+    return null
+  }
 }
 
 const MESSAGES: [RegExp, string][] = [

@@ -16,6 +16,9 @@ const fetchWithTimeout: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal })
 }
 
+/** Clé où Supabase garde la session sur l'appareil (sa valeur par défaut). */
+export const AUTH_STORAGE_KEY = url ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : ''
+
 /** null tant que le projet Supabase n'est pas configuré : l'app marche alors en local. */
 export const supabase: SupabaseClient | null =
   url && key
