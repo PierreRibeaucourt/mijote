@@ -61,9 +61,9 @@ const SCHEMA = {
 const CALORIES_PROMPT = `Estime les calories de cette recette de cuisine, d'après les tables nutritionnelles courantes (Ciqual).
 - items : un élément par ligne d'ingrédient, dans l'ordre de la liste.
   - name : le nom court de l'ingrédient (« farine », « œufs », « huile d'olive »).
-  - grams : le poids réellement mangé, en grammes, pour toute la recette. Convertis les pièces, cuillères, verres, sachets et pots avec des poids moyens (un œuf moyen : 50 g sans coquille). Sans quantité écrite (« sel », « huile pour la poêle »), compte une quantité raisonnable pour cette recette. L'eau de cuisson ou l'huile de friture qu'on jette ne compte pas, seulement ce que le plat absorbe.
+  - grams : le poids réellement mangé, en grammes, pour toute la recette. Convertis les pièces, cuillères, verres, sachets et pots avec des poids moyens (un œuf moyen : 50 g sans coquille). Une mesure de volume dépend de l'ingrédient : un pot de yaourt (125 ml) contient environ 70 g de farine, 110 g de sucre ou 115 g d'huile. Sans quantité écrite (« sel », « huile pour la poêle »), compte une quantité raisonnable pour cette recette. L'eau de cuisson ou l'huile de friture qu'on jette ne compte pas, seulement ce que le plat absorbe.
   - kcal100 : les kilocalories pour 100 g de l'ingrédient, dans l'état où la liste l'indique (cru, sec, cuit, égoutté).
-- cookedGrams : le poids du plat fini, prêt à servir, en grammes. Pars de la somme des ingrédients, retire l'eau qui s'évapore à la cuisson (réduction, four, mijotage) et ajoute l'eau absorbée (pâtes, riz, semoule, légumes secs). Sers-toi des étapes pour en juger.`
+- cookedGrams : le poids du plat fini, prêt à servir, en grammes. Pars de la somme des ingrédients, retire l'eau qui s'évapore à la cuisson (réduction, four, mijotage) et ajoute l'eau absorbée : les pâtes sèches pèsent environ 2,2 fois plus une fois cuites, le riz 2,5 à 3 fois, la semoule 2 fois. Sers-toi des étapes pour en juger.`
 
 const CALORIES_SCHEMA = {
   type: 'OBJECT',
@@ -151,8 +151,12 @@ Deno.serve(async (req) => {
   }
 
   // Lire une page n'a pas besoin d'une longue réflexion : on la réduit pour répondre en quelques secondes.
+  // Les calories, si : sans elle, Flash Lite oublie l'eau qu'absorbent les pâtes (mesuré à 260 kcal/100 g
+  // pour une carbonara, contre 210 avec), pour 4 s au lieu de 1.
   // Les réglages diffèrent selon la génération du modèle ; s'il en refuse un, on essaie le suivant.
-  let THINKING: (object | undefined)[] = [{ thinkingLevel: 'low' }, { thinkingBudget: 512 }, undefined]
+  let THINKING: (object | undefined)[] = input.calories
+    ? [{ thinkingLevel: 'high' }, { thinkingBudget: 4096 }, undefined]
+    : [{ thinkingLevel: 'low' }, { thinkingBudget: 512 }, undefined]
   let models = MODELS
   // « tune » sert à comparer les réglages (modèles Flash seulement) ; l'app ne l'envoie jamais.
   const tune = input.tune
