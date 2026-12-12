@@ -2,7 +2,7 @@
 // La clé Gemini reste ici, dans les secrets Supabase : elle n'apparaît jamais dans l'app.
 //
 // Secrets à définir dans Supabase (Edge Functions > Secrets) :
-//   GEMINI_API_KEY  clé gratuite créée sur https://aistudio.google.com/apikey
+//   GEMINI_API_KEY  clé créée sur https://aistudio.google.com/apikey
 //   GEMINI_MODEL    facultatif : modèles à essayer dans l'ordre, séparés par des virgules
 
 const CORS = {
@@ -86,23 +86,32 @@ Deno.serve(async (req) => {
   const size = valid.reduce((n, p) => n + p.data.length, 0)
   if (!valid.length || valid.length > MAX_PAGES || size > MAX_BYTES) return reply(400, { error: 'input' })
 
-  const body = JSON.stringify({
+  // Lire une page n'a pas besoin d'une longue réflexion : on la réduit pour répondre en quelques secondes.
+  // Les réglages diffèrent selon la génération du modèle ; s'il en refuse un, on essaie le suivant.
+  const THINKING = [{ thinkingLevel: 'low' }, { thinkingBudget: 512 }, undefined]
+  const request = (thinkingConfig?: object) => JSON.stringify({
     contents: [
       {
         role: 'user',
         parts: [...valid.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.data } })), { text: PROMPT }],
       },
     ],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2, thinkingConfig },
   })
 
   let last = 'gemini'
   for (const model of MODELS) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body,
-    })
+    let res: Response | undefined
+    for (const thinking of THINKING) {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: request(thinking),
+      })
+      if (res.status !== 400 || !thinking) break
+      console.error(model, 'refuse', JSON.stringify(thinking), (await res.text()).slice(0, 300))
+    }
+    if (!res) continue
     if (!res.ok) {
       console.error(model, res.status, (await res.text()).slice(0, 500))
       if (res.status === 429) last = 'quota'
@@ -116,7 +125,7 @@ Deno.serve(async (req) => {
     try {
       const recipe = JSON.parse(text ?? '')
       if (!recipe.found) return reply(422, { error: 'empty' })
-      return reply(200, { recipe, model })
+      return reply(200, { recipe, model: data.modelVersion ?? model })
     } catch {
       console.error(model, 'réponse illisible', JSON.stringify(data).slice(0, 500))
       last = 'gemini'
