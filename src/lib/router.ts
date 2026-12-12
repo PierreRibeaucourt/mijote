@@ -79,7 +79,9 @@ export function goBack(fallback: string) {
 export function goUp(parent: string) {
   const target = `#/${parent.replace(/^[#/]+/, '')}`
   const from = cameFrom()
-  if (from && pathOf(from) === pathOf(target)) history.back()
+  // Arrivé depuis un carnet, on y retourne : c'est le vrai parent de la recette.
+  const fromBook = parent === 'recettes' && from?.startsWith('#/recettes/carnet/')
+  if (from && (pathOf(from) === pathOf(target) || fromBook)) history.back()
   else navigate(parent, { replace: true, restore: true })
 }
 

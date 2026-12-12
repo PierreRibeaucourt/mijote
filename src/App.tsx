@@ -25,11 +25,12 @@ function screenFor(route: Route) {
     case 'recettes':
       if (second === 'importer') return <ImportScreen />
       if (second === 'photo') return <PhotoImport />
+      if (second === 'carnet') return <RecipesScreen key={`carnet/${third ?? 'tout'}`} bookId={third ?? 'tout'} query={route.query} />
       if (second === 'nouvelle') return <RecipeEditor key="new" query={route.query} />
       if (second && third === 'modifier') return <RecipeEditor key={second} id={second} query={route.query} />
       if (second && third === 'cuisiner') return <CookingMode id={second} query={route.query} />
       if (second) return <RecipePage key={second} id={second} query={route.query} />
-      return <RecipesScreen />
+      return <RecipesScreen key="carnets" />
     case 'semaine':
       return <WeekScreen weekStart={second} />
     case 'reglages':

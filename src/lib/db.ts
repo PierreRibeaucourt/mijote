@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import type { Collection, ListItem, Meal, PantryItem, ProductAisle, Recipe, RecordMap, Store } from './types'
+import type { Book, Collection, ListItem, Meal, PantryItem, ProductAisle, Recipe, RecordMap, Store } from './types'
 
 export interface OutboxEntry {
   key: string
@@ -27,6 +27,7 @@ class MijoteDB extends Dexie {
   declare meals: Table<Meal, string>
   declare productAisles: Table<ProductAisle, string>
   declare pantry: Table<PantryItem, string>
+  declare books: Table<Book, string>
   declare outbox: Table<OutboxEntry, string>
   declare photos: Table<PhotoRow, string>
   declare meta: Table<MetaRow, string>
@@ -47,6 +48,15 @@ class MijoteDB extends Dexie {
       .stores({ pantry: 'id' })
       .upgrade(async (tx) => {
         // L'ancienne version passait sur ce qu'elle ne connaissait pas : on relit tout le compte.
+        await tx
+          .table('meta')
+          .filter((r: MetaRow) => r.key.startsWith('cursor:'))
+          .delete()
+      })
+    this.version(3)
+      .stores({ books: 'id' })
+      .upgrade(async (tx) => {
+        // Même raison : les carnets reçus par une version qui ne les connaissait pas ont été sautés.
         await tx
           .table('meta')
           .filter((r: MetaRow) => r.key.startsWith('cursor:'))
@@ -87,4 +97,5 @@ export const live = {
   /** Le repère « liste de départ déjà posée » n'a pas de nom : il n'apparaît nulle part. */
   pantry: async () =>
     (await db.pantry.filter((p) => alive(p) && !!p.name).toArray()).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+  books: async () => (await db.books.filter(alive).toArray()).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
 }

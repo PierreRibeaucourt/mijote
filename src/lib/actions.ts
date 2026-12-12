@@ -5,7 +5,7 @@ import { ensurePantry } from './pantry'
 import { addAmounts, scaleAmount } from './quantity'
 import type { ParsedRecipe } from './recipeParser'
 import { productKey, uid } from './text'
-import type { Aisle, ItemSource, ListItem, Meal, ProductAisle, Recipe, Slot, Store } from './types'
+import type { Aisle, Book, ItemSource, ListItem, Meal, ProductAisle, Recipe, Slot, Store } from './types'
 
 // --- Magasins ---------------------------------------------------------------
 
@@ -256,11 +256,82 @@ export function recipeFromParsed(p: ParsedRecipe, base?: Partial<Recipe>): Recip
     steps: p.steps,
     tips: p.tips.length ? p.tips : undefined,
     source: p.source ?? base?.source,
+    bookIds: base?.bookIds,
   }
 }
 
 export async function saveRecipe(r: Recipe) {
+  // Une recette ajoutée depuis un carnet ouvert y est rangée d'office.
+  const book = takePendingBook()
+  if (book && !r.bookIds?.includes(book) && !(await db.recipes.get(r.id))) r = { ...r, bookIds: [...(r.bookIds ?? []), book] }
   await put('recipes', r)
+}
+
+// --- Carnets ----------------------------------------------------------------
+
+const PENDING_BOOK = 'mijote:carnet'
+
+/**
+ * Carnet ouvert au moment de toucher « Ajouter ». Retenu une demi-heure au plus :
+ * une recette partagée bien plus tard depuis une autre app n'y atterrit pas.
+ */
+export function setPendingBook(id: string | null) {
+  if (id) sessionStorage.setItem(PENDING_BOOK, JSON.stringify({ id, at: Date.now() }))
+  else sessionStorage.removeItem(PENDING_BOOK)
+}
+
+function takePendingBook(): string | undefined {
+  const raw = sessionStorage.getItem(PENDING_BOOK)
+  sessionStorage.removeItem(PENDING_BOOK)
+  if (!raw) return undefined
+  try {
+    const { id, at } = JSON.parse(raw) as { id: string; at: number }
+    return Date.now() - at < 30 * 60_000 ? id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function createBook(name: string): Promise<Book> {
+  const books = await live.books()
+  const book: Book = {
+    id: uid(),
+    name: name.trim(),
+    order: (books.at(-1)?.order ?? -1) + 1,
+    createdAt: Date.now(),
+    updatedAt: 0,
+  }
+  await put('books', book)
+  return book
+}
+
+export async function renameBook(book: Book, name: string) {
+  if (name.trim()) await put('books', { ...book, name: name.trim() })
+}
+
+/** Le carnet disparaît ; ses recettes restent, dans leurs autres carnets ou nulle part. */
+export async function deleteBook(book: Book) {
+  const inside = (await live.recipes()).filter((r) => r.bookIds?.includes(book.id))
+  await put('recipes', ...inside.map((r) => ({ ...r, bookIds: r.bookIds!.filter((b) => b !== book.id) })))
+  await remove('books', book.id)
+}
+
+export async function toggleRecipeBook(recipe: Recipe, bookId: string, on: boolean) {
+  const ids = (recipe.bookIds ?? []).filter((b) => b !== bookId)
+  await put('recipes', { ...recipe, bookIds: on ? [...ids, bookId] : ids })
+}
+
+/** Remplit un carnet d'un coup : seules les recettes dont l'appartenance change sont réécrites. */
+export async function setBookRecipes(bookId: string, recipeIds: Set<string>) {
+  const changed: Recipe[] = []
+  for (const r of await live.recipes()) {
+    const was = !!r.bookIds?.includes(bookId)
+    const now = recipeIds.has(r.id)
+    if (was === now) continue
+    const ids = (r.bookIds ?? []).filter((b) => b !== bookId)
+    changed.push({ ...r, bookIds: now ? [...ids, bookId] : ids })
+  }
+  await put('recipes', ...changed)
 }
 
 export async function deleteRecipe(r: Recipe) {

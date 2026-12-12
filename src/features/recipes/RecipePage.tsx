@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../../lib/awake'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, CalendarPlus, ChefHat, Copy, CopyPlus, Ellipsis, Pencil, Share2, ShoppingBasket, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, CalendarPlus, ChefHat, Copy, CopyPlus, Ellipsis, Pencil, Share2, ShoppingBasket, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty } from '../../components/Shell'
 import { Sheet, SheetAction } from '../../components/Sheet'
@@ -18,6 +18,7 @@ import { recipeToText } from '../../lib/recipeText'
 import { goUp, navigate } from '../../lib/router'
 import { SLOT_LABEL, type Recipe } from '../../lib/types'
 import { WeekPicker } from '../week/WeekPicker'
+import { BookPicker, booksOf, joinNames } from './Books'
 import { IngredientText, StepText, recipeMeta } from './parts'
 
 export function RecipePage({ id, query }: { id: string; query: URLSearchParams }) {
@@ -55,6 +56,9 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
   const [weekOpen, setWeekOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [shelving, setShelving] = useState(false)
+  const books = useLiveQuery(live.books, [], [])
+  const shelved = booksOf(recipe, books)
   const ingredientsRef = useRef<HTMLDivElement>(null)
 
   const thisWeek = weekStartOf(today())
@@ -155,6 +159,15 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
             Prévu {next.date ? `${dayName(next.date)} ${SLOT_LABEL[next.slot!].toLowerCase()}` : 'cette semaine, à caser'}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setShelving(true)}
+          className="mt-3 -ml-0.5 flex items-center gap-2 py-1 text-left text-[15px] text-ink-2 transition-colors hover:text-ink"
+        >
+          <BookOpen size={17} strokeWidth={1.75} className="shrink-0" />
+          {shelved.length ? `Dans ${joinNames(shelved.map((b) => b.name))}` : 'Ranger dans un carnet'}
+        </button>
 
         <div className="mt-6 flex flex-wrap gap-2">
           <Button
@@ -311,6 +324,8 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
           />
         )}
       </AnimatePresence>
+
+      <BookPicker recipe={recipe} books={books} open={shelving} onClose={() => setShelving(false)} />
 
       <Sheet open={weekOpen} onClose={() => setWeekOpen(false)} title="Prévoir dans la semaine">
         <WeekPicker onPick={addMealTo} />

@@ -1,6 +1,6 @@
-export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles' | 'pantry'
+export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles' | 'pantry' | 'books'
 
-export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles', 'pantry']
+export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles', 'pantry', 'books']
 
 /** Champs communs à tout ce qui se synchronise. */
 export interface BaseRecord {
@@ -51,6 +51,15 @@ export interface Recipe extends BaseRecord {
   notes?: string
   photoId?: string
   source?: string
+  /** Carnets où la recette est rangée (elle peut être dans plusieurs). */
+  bookIds?: string[]
+  createdAt: number
+}
+
+/** Carnet de recettes : un classeur nommé. Les recettes retiennent les carnets où elles sont. */
+export interface Book extends BaseRecord {
+  name: string
+  order: number
   createdAt: number
 }
 
@@ -143,4 +152,5 @@ export interface RecordMap {
   meals: Meal
   productAisles: ProductAisle
   pantry: PantryItem
+  books: Book
 }
