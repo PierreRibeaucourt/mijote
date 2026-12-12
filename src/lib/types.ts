@@ -53,7 +53,19 @@ export interface Recipe extends BaseRecord {
   source?: string
   /** Carnets où la recette est rangée (elle peut être dans plusieurs). */
   bookIds?: string[]
+  /** Calories estimées par Gemini, à la demande. */
+  nutrition?: Nutrition
   createdAt: number
+}
+
+/** Estimation des calories d'une recette, ingrédient par ingrédient. */
+export interface Nutrition {
+  items: { name: string; grams: number; kcal: number }[]
+  /** Poids du plat prêt à servir, en grammes (l'eau évaporée ou absorbée compte). */
+  cookedGrams: number
+  /** Les ingrédients au moment du calcul : s'ils changent, l'estimation est à refaire. */
+  basis: string
+  at: number
 }
 
 /** Carnet de recettes : un classeur nommé. Les recettes retiennent les carnets où elles sont. */

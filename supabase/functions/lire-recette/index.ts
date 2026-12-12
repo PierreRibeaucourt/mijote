@@ -1,4 +1,6 @@
-// Lit les photos d'une recette (même écrite à la main) avec Gemini et renvoie la recette structurée.
+// Les appels de Mijote à Gemini :
+// - { pages } : lit les photos d'une recette (même écrite à la main) et renvoie la recette structurée ;
+// - { calories } : estime le poids et les calories de chaque ingrédient, et le poids du plat cuit.
 // La clé Gemini reste ici, dans les secrets Supabase : elle n'apparaît jamais dans l'app.
 //
 // Secrets à définir dans Supabase (Edge Functions > Secrets) :
@@ -56,6 +58,40 @@ const SCHEMA = {
   propertyOrdering: ['found', 'title', 'servings', 'prepMinutes', 'cookMinutes', 'restMinutes', 'ingredientGroups', 'steps', 'tips'],
 }
 
+const CALORIES_PROMPT = `Estime les calories de cette recette de cuisine, d'après les tables nutritionnelles courantes (Ciqual).
+- items : un élément par ligne d'ingrédient, dans l'ordre de la liste.
+  - name : le nom court de l'ingrédient (« farine », « œufs », « huile d'olive »).
+  - grams : le poids réellement mangé, en grammes, pour toute la recette. Convertis les pièces, cuillères, verres, sachets et pots avec des poids moyens (un œuf moyen : 50 g sans coquille). Sans quantité écrite (« sel », « huile pour la poêle »), compte une quantité raisonnable pour cette recette. L'eau de cuisson ou l'huile de friture qu'on jette ne compte pas, seulement ce que le plat absorbe.
+  - kcal100 : les kilocalories pour 100 g de l'ingrédient, dans l'état où la liste l'indique (cru, sec, cuit, égoutté).
+- cookedGrams : le poids du plat fini, prêt à servir, en grammes. Pars de la somme des ingrédients, retire l'eau qui s'évapore à la cuisson (réduction, four, mijotage) et ajoute l'eau absorbée (pâtes, riz, semoule, légumes secs). Sers-toi des étapes pour en juger.`
+
+const CALORIES_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { name: { type: 'STRING' }, grams: { type: 'NUMBER' }, kcal100: { type: 'NUMBER' } },
+        required: ['name', 'grams', 'kcal100'],
+        propertyOrdering: ['name', 'grams', 'kcal100'],
+      },
+    },
+    cookedGrams: { type: 'NUMBER' },
+  },
+  required: ['items', 'cookedGrams'],
+  propertyOrdering: ['items', 'cookedGrams'],
+}
+
+interface CaloriesInput {
+  title?: string
+  servings?: number
+  ingredients?: string[]
+  steps?: string[]
+}
+
+const short = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 
@@ -77,16 +113,42 @@ Deno.serve(async (req) => {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return reply(503, { error: 'config' })
 
-  let input: { pages?: Page[]; tune?: { model?: string; thinking?: string; budget?: number } }
+  let input: { pages?: Page[]; calories?: CaloriesInput; tune?: { model?: string; thinking?: string; budget?: number } }
   try {
     input = await req.json()
   } catch {
     return reply(400, { error: 'input' })
   }
-  const pages = input.pages ?? []
-  const valid = pages.filter((p) => /^image\/(jpeg|png|webp|heic|heif)$/.test(p?.mimeType) && typeof p.data === 'string')
-  const size = valid.reduce((n, p) => n + p.data.length, 0)
-  if (!valid.length || valid.length > MAX_PAGES || size > MAX_BYTES) return reply(400, { error: 'input' })
+
+  // Ce qu'on demande à Gemini : les photos à lire, ou la recette dont on veut les calories.
+  let parts: object[]
+  let schema: object
+  if (input.calories) {
+    const c = input.calories
+    const ingredients = (Array.isArray(c.ingredients) ? c.ingredients : []).map((l) => short(l, 300)).filter(Boolean)
+    const steps = (Array.isArray(c.steps) ? c.steps : []).map((l) => short(l, 1500)).filter(Boolean)
+    if (!ingredients.length || ingredients.length > 150 || steps.length > 80) return reply(400, { error: 'input' })
+    const servings = typeof c.servings === 'number' && c.servings > 0 ? Math.round(c.servings) : null
+    const recipe = [
+      `Recette : ${short(c.title, 200) || 'sans titre'}`,
+      servings ? `Pour ${servings} personnes.` : '',
+      '',
+      'Ingrédients :',
+      ...ingredients.map((l) => `- ${l}`),
+      '',
+      'Étapes :',
+      ...steps.map((l, i) => `${i + 1}. ${l}`),
+    ].join('\n')
+    parts = [{ text: `${CALORIES_PROMPT}\n\n${recipe}` }]
+    schema = CALORIES_SCHEMA
+  } else {
+    const pages = input.pages ?? []
+    const valid = pages.filter((p) => /^image\/(jpeg|png|webp|heic|heif)$/.test(p?.mimeType) && typeof p.data === 'string')
+    const size = valid.reduce((n, p) => n + p.data.length, 0)
+    if (!valid.length || valid.length > MAX_PAGES || size > MAX_BYTES) return reply(400, { error: 'input' })
+    parts = [...valid.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.data } })), { text: PROMPT }]
+    schema = SCHEMA
+  }
 
   // Lire une page n'a pas besoin d'une longue réflexion : on la réduit pour répondre en quelques secondes.
   // Les réglages diffèrent selon la génération du modèle ; s'il en refuse un, on essaie le suivant.
@@ -101,13 +163,8 @@ Deno.serve(async (req) => {
     else if (tune.thinking === 'default') THINKING = [undefined]
   }
   const request = (thinkingConfig?: object) => JSON.stringify({
-    contents: [
-      {
-        role: 'user',
-        parts: [...valid.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.data } })), { text: PROMPT }],
-      },
-    ],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2, thinkingConfig },
+    contents: [{ role: 'user', parts }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2, thinkingConfig },
   })
 
   let last = 'gemini'
@@ -139,7 +196,13 @@ Deno.serve(async (req) => {
       ?.map((p: { text?: string }) => p.text ?? '')
       .join('')
     try {
-      const recipe = JSON.parse(text ?? '')
+      const result = JSON.parse(text ?? '')
+      const meta = { model: data.modelVersion ?? model, thinking: used ?? null, ms: Date.now() - t0, usage: data.usageMetadata }
+      if (input.calories) {
+        if (!Array.isArray(result.items) || !result.items.length) throw new Error('vide')
+        return reply(200, { calories: result, ...meta })
+      }
+      const recipe = result
       if (!recipe.found) return reply(422, { error: 'empty' })
       return reply(200, {
         recipe,

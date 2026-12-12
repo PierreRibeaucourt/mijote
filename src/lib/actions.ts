@@ -5,7 +5,7 @@ import { ensurePantry } from './pantry'
 import { addAmounts, scaleAmount } from './quantity'
 import type { ParsedRecipe } from './recipeParser'
 import { productKey, uid } from './text'
-import type { Aisle, Book, ItemSource, ListItem, Meal, ProductAisle, Recipe, Slot, Store } from './types'
+import type { Aisle, Book, ItemSource, ListItem, Meal, Nutrition, ProductAisle, Recipe, Slot, Store } from './types'
 
 // --- Magasins ---------------------------------------------------------------
 
@@ -257,6 +257,7 @@ export function recipeFromParsed(p: ParsedRecipe, base?: Partial<Recipe>): Recip
     tips: p.tips.length ? p.tips : undefined,
     source: p.source ?? base?.source,
     bookIds: base?.bookIds,
+    nutrition: base?.nutrition,
   }
 }
 
@@ -332,6 +333,12 @@ export async function setBookRecipes(bookId: string, recipeIds: Set<string>) {
     changed.push({ ...r, bookIds: now ? [...ids, bookId] : ids })
   }
   await put('recipes', ...changed)
+}
+
+/** Relue juste avant l'écriture : une modification faite pendant le calcul n'est pas perdue. */
+export async function setNutrition(id: string, nutrition: Nutrition) {
+  const r = await db.recipes.get(id)
+  if (r && !r.deleted) await put('recipes', { ...r, nutrition })
 }
 
 export async function deleteRecipe(r: Recipe) {

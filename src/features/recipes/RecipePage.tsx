@@ -19,6 +19,7 @@ import { goUp, navigate } from '../../lib/router'
 import { SLOT_LABEL, type Recipe } from '../../lib/types'
 import { WeekPicker } from '../week/WeekPicker'
 import { BookPicker, booksOf, joinNames } from './Books'
+import { CaloriesLine } from './Calories'
 import { IngredientText, StepText, recipeMeta } from './parts'
 
 export function RecipePage({ id, query }: { id: string; query: URLSearchParams }) {
@@ -168,6 +169,9 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
           <BookOpen size={17} strokeWidth={1.75} className="shrink-0" />
           {shelved.length ? `Dans ${joinNames(shelved.map((b) => b.name))}` : 'Ranger dans un carnet'}
         </button>
+        <div className="mt-1">
+          <CaloriesLine recipe={recipe} />
+        </div>
 
         <div className="mt-6 flex flex-wrap gap-2">
           <Button
