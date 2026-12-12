@@ -103,8 +103,14 @@ const UNIT_RE = new RegExp(
 )
 const ALIAS_MAP = new Map(ALIASES.map((a) => [a.alias.toLowerCase(), a.def]))
 
-/** « 1 pinch poivre » (recettes générées par Claude) : un mot anglais n'a pas besoin de « de » pour être une unité. */
-const ENGLISH_WORD_UNITS = new Set(['pinch', 'pinches', 'clove', 'cloves', 'slice', 'slices'])
+/**
+ * Unités sans ambiguïté, même sans « de » : « 1 pinch poivre » (Claude), « 1 pincée sel »,
+ * « 2 gousses ail » (recettes notées à la main).
+ */
+const NO_DE_UNITS = new Set([
+  'pinch', 'pinches', 'clove', 'cloves', 'slice', 'slices',
+  'pincée', 'pincées', 'gousse', 'gousses', 'sachet', 'sachets', 'tranche', 'tranches',
+])
 
 /** Reconnaît une unité en tête de texte. Les unités en toutes lettres exigent « de » derrière. */
 export function matchUnit(s: string): { unit: string; rest: string } | null {
@@ -113,8 +119,8 @@ export function matchUnit(s: string): { unit: string; rest: string } | null {
   const def = ALIAS_MAP.get(m[1].toLowerCase())
   if (!def) return null
   const rest = s.slice(m[0].length)
-  if (!def.short && !ENGLISH_WORD_UNITS.has(m[1].toLowerCase()) && !/^\s*(\([^)]*\)\s*)?(de\s|d['’]|des\s|du\s|of\s)/i.test(rest))
-    return null
+  const bare = NO_DE_UNITS.has(m[1].toLowerCase()) && /^\s+\p{L}/u.test(rest)
+  if (!def.short && !bare && !/^\s*(\([^)]*\)\s*)?(de\s|d['’]|des\s|du\s|of\s)/i.test(rest)) return null
   // « 1 l » mais pas « 1 lardon » : la limite de mot est assurée par l'expression.
   return { unit: def.canon, rest }
 }

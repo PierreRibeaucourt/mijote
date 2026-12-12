@@ -423,6 +423,19 @@ describe('produits toujours à la maison', () => {
 })
 
 describe('recette lue sur une photo', () => {
+  it('reconnaît les unités notées à la main, sans « de »', () => {
+    const p = (s: string) => {
+      const { raw: _raw, ...rest } = parseIngredient(s)
+      return rest
+    }
+    expect(p('1 pincée sel')).toEqual({ qty: 1, unit: 'pincée', name: 'sel' })
+    expect(p('2 gousses ail')).toEqual({ qty: 2, unit: 'gousse', name: 'ail' })
+    expect(p('1 sachet levure')).toEqual({ qty: 1, unit: 'sachet', name: 'levure' })
+    expect(p('2 c.s. sucre')).toEqual({ qty: 2, unit: 'c. à s.', name: 'sucre' })
+    expect(p('250g farine')).toEqual({ qty: 250, unit: 'g', name: 'farine' })
+    expect(p('1 bouquet garni')).toEqual({ qty: 1, name: 'bouquet garni' })
+  })
+
   it('lit la transcription de Gemini, avec la note en astuce', () => {
     const r = parseRecipe(`Voici la transcription de la recette :
 

@@ -168,7 +168,7 @@ export function PhotoImport() {
         {error && <p className="mt-4 px-2 text-[15px] leading-relaxed text-accent">{error}</p>}
         {busy && (
           <p className="mt-4 px-2 text-[15px] leading-relaxed text-ink-2">
-            Lecture en cours. Cela prend en général une vingtaine de secondes.
+            Lecture en cours, quelques secondes.
           </p>
         )}
       </div>

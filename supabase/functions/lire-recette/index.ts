@@ -12,8 +12,9 @@ const CORS = {
 }
 
 // Les alias « latest » suivent les nouvelles versions : pas de nom de modèle qui vieillit.
-// Si le quota gratuit du premier est épuisé, on passe au suivant.
-const MODELS = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-latest,gemini-flash-lite-latest')
+// Flash Lite d'abord : mesuré à 2 s par page, même sur une écriture difficile, contre 20 à 60 s
+// pour Flash, souvent surchargé. Si le premier échoue (quota, surcharge), on passe au suivant.
+const MODELS = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-lite-latest,gemini-flash-latest')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean)
