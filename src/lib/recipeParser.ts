@@ -114,6 +114,7 @@ function toLines(input: string): Line[] {
 // --- Classement --------------------------------------------------------------
 
 /** « Étape 2 », « Étape 2 : Cuire » : une étape, pas l'intertitre des étapes. */
+const INLINE_TIP = /^(?:notes?|astuces?|conseils?|remarques?|variantes?|(?:bon )?à savoir)\s*:\s*(\S.*)$/iu
 const STEP_HEAD = /^(etape|step)\s*\d{1,2}\b/
 
 /** Mots qui annoncent une partie, même précédés d'un ou deux mots : « Mes notes », « Étapes de cuisson ». */
@@ -272,6 +273,8 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
     g.items.push({ id: uid(), ...parseIngredient(text) })
   }
 
+  // Étapes numérotées ou à puces : une ligne sans numéro prolonge l'étape en cours.
+  let listedSteps = false
   for (const line of lines) {
     const { text } = line
     const plain = !line.bullet && line.number === undefined
@@ -282,6 +285,13 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
       looseOk && !/[.,;]$/.test(text) && !/:\s*\S/.test(text) && (looseClass(text, 5) ?? section) !== section
     const headingLike =
       line.heading > 0 || opens || (plain && ((line.endsWithColon && text.length < 60) || isPlainHeading(text)))
+
+    // « Note : … » ou « **Astuce :** … » après les ingrédients ou les étapes : une astuce, pas une étape.
+    const inlineTip = section !== 'head' && plain ? INLINE_TIP.exec(text) : null
+    if (inlineTip) {
+      tips.push(inlineTip[1])
+      continue
+    }
 
     // « Étape 2 » seul sur sa ligne, comme sur les sites de recettes : le texte suit en dessous.
     if (plain && title && /^(etape|step)\s*\d{1,2}\s*[:.]?$/.test(norm(text))) {
@@ -351,6 +361,7 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
       }
       if (line.number !== undefined && !sawSections) {
         section = 'steps'
+        listedSteps = true
         newStep(line.boldLead ? { title: line.boldLead.title, text: line.boldLead.rest } : { text })
         continue
       }
@@ -376,11 +387,14 @@ function parseText(input: string, partial = false): ParsedRecipe | null {
     if (section === 'steps') {
       if (isClosing(text)) continue
       if (line.number !== undefined || line.bullet) {
+        listedSteps = true
         newStep(line.boldLead ? { title: line.boldLead.title, text: line.boldLead.rest } : { text })
         continue
       }
       const cur = step as Step | null
-      if (cur && (!cur.text || !line.blankBefore)) {
+      // Une phrase finie puis une ligne qui commence par une majuscule : une nouvelle étape (texte lu sur une photo).
+      const newSentence = !listedSteps && !!cur?.text && /[.!?…]$/.test(cur.text) && /^\p{Lu}/u.test(text)
+      if (cur && (!cur.text || !line.blankBefore) && !newSentence) {
         cur.text = cur.text ? `${cur.text} ${text}` : text
       } else {
         newStep(line.boldLead ? { title: line.boldLead.title, text: line.boldLead.rest } : { text })

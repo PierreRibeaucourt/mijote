@@ -421,3 +421,50 @@ describe('produits toujours à la maison', () => {
       expect(atHome(parseIngredient(s).name), s).toBe(false)
   })
 })
+
+describe('recette lue sur une photo', () => {
+  it('lit la transcription de Gemini, avec la note en astuce', () => {
+    const r = parseRecipe(`Voici la transcription de la recette :
+
+## Gâteau au yaourt de Mamie
+
+**Pour 6 personnes**
+
+### Ingrédients
+* 1 pot de yaourt nature
+* 3 pots de farine
+* 1/2 pot d'huile
+
+### Préparation
+1. Préchauffer le four à 180 °C.
+2. Mélanger le yaourt et la farine.
+
+**Note :** on peut ajouter le zeste d'un citron.`)!
+    expect(r.title).toBe('Gâteau au yaourt de Mamie')
+    expect(r.servings).toBe(6)
+    expect(r.ingredientGroups[0].items).toHaveLength(3)
+    expect(r.steps).toHaveLength(2)
+    expect(r.tips).toEqual(["on peut ajouter le zeste d'un citron."])
+  })
+
+  it('sépare les étapes non numérotées, une phrase par ligne', () => {
+    const r = parseRecipe(`Gâteau au yaourt
+Pour 6 personnes
+Ingrédients :
+1 pot de yaourt nature
+3 œufs
+Préparation :
+Préchauffer le four à 180 °C.
+Mélanger le yaourt et les œufs,
+puis verser dans le moule.
+Cuire 35 minutes.
+Astuce : un zeste de citron.`)!
+    expect(r.ingredientGroups[0].items).toHaveLength(2)
+    expect(r.steps.map((s) => s.text)).toEqual([
+      'Préchauffer le four à 180 °C.',
+      'Mélanger le yaourt et les œufs, puis verser dans le moule.',
+      'Cuire 35 minutes.',
+    ])
+    expect(r.tips).toEqual(['un zeste de citron.'])
+  })
+})
