@@ -1,6 +1,6 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import { motion } from 'motion/react'
-import { ImagePlus, Plus, X } from 'lucide-react'
+import { ImagePlus, LoaderCircle, Plus, Sparkles, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SortableRows } from '../../components/SortableRows'
 import { toast } from '../../components/toast'
@@ -10,6 +10,7 @@ import { db } from '../../lib/db'
 import { usePhotoUrl } from '../../lib/hooks'
 import { parseIngredient } from '../../lib/ingredient'
 import { parseDraft, type ParsedRecipe } from '../../lib/recipeParser'
+import { createRecipeImage, ImageError } from '../../lib/recipeImage'
 import { recipeToText } from '../../lib/recipeText'
 import { goBack, goUp, navigate } from '../../lib/router'
 import { uid } from '../../lib/text'
@@ -72,6 +73,7 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
   const inputs = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>())
   const fileInput = useRef<HTMLInputElement>(null)
   const photo = usePhotoUrl(draft?.photoId)
+  const [drawing, setDrawing] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -103,6 +105,32 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
       fn(c)
       return c
     })
+
+  /** Fait dessiner le plat. Une photo déjà là reste récupérable : « Annuler » la remet. */
+  async function draw() {
+    if (!draft || drawing) return
+    setDrawing(true)
+    const before = draft.photoId
+    try {
+      const pid = await storePhoto(await createRecipeImage(draft))
+      update((d) => {
+        d.photoId = pid
+      })
+      if (before) {
+        toast('Nouvelle image', {
+          label: 'Annuler',
+          run: () =>
+            update((d) => {
+              d.photoId = before
+            }),
+        })
+      }
+    } catch (e) {
+      toast(e instanceof ImageError ? e.message : "L'image n'a pas pu être créée. Réessaie dans un instant.")
+    } finally {
+      setDrawing(false)
+    }
+  }
 
   const bind = (key: string) => (el: HTMLInputElement | HTMLTextAreaElement | null) => {
     if (el) inputs.current.set(key, el)
@@ -225,7 +253,20 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
               {photo ? (
                 <div className="relative">
                   <img src={photo} alt="" className="aspect-[16/10] w-full rounded-3xl object-cover" />
+                  {drawing && (
+                    <div className="absolute inset-0 grid place-items-center rounded-3xl bg-surface/60 backdrop-blur-sm">
+                      <LoaderCircle size={24} strokeWidth={1.75} className="animate-spin text-ink-2" />
+                    </div>
+                  )}
                   <div className="absolute right-3 bottom-3 flex gap-2">
+                    <IconButton
+                      label="Créer une autre image"
+                      className="bg-surface/90 text-ink backdrop-blur"
+                      onClick={draw}
+                      disabled={drawing}
+                    >
+                      <Sparkles size={18} strokeWidth={1.75} />
+                    </IconButton>
                     <Button className="bg-surface/90 backdrop-blur" onClick={() => fileInput.current?.click()}>
                       Changer
                     </Button>
@@ -241,10 +282,22 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
                     </Button>
                   </div>
                 </div>
+              ) : drawing ? (
+                <div className="grid aspect-[16/10] w-full place-items-center rounded-3xl bg-sunken">
+                  <div className="flex items-center gap-2 text-[15px] text-ink-2">
+                    <LoaderCircle size={18} strokeWidth={1.75} className="animate-spin" />
+                    Création de l'image…
+                  </div>
+                </div>
               ) : (
-                <Button icon={<ImagePlus size={18} strokeWidth={1.75} />} onClick={() => fileInput.current?.click()}>
-                  Ajouter une photo
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button icon={<ImagePlus size={18} strokeWidth={1.75} />} onClick={() => fileInput.current?.click()}>
+                    Ajouter une photo
+                  </Button>
+                  <Button icon={<Sparkles size={18} strokeWidth={1.75} />} onClick={draw}>
+                    Créer une image
+                  </Button>
+                </div>
               )}
             </div>
 

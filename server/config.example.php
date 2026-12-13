@@ -20,4 +20,6 @@ return [
     // clé publique du projet (celles que l'app embarque déjà) ; seuls les comptes Supabase créés
     // avant « created_before » sont acceptés.
     'legacy' => ['url' => '', 'key' => '', 'created_before' => ''],
+    // Images des recettes : le Worker Cloudflare mijote-images (server/images) et son secret partagé.
+    'images' => ['url' => '', 'secret' => ''],
 ];

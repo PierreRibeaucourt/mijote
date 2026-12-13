@@ -35,6 +35,15 @@ Les codes se saisissent dans l'app, onglet « Créer un compte » ou lien « Mot
 - Le serveur : `bash scripts/deploy-o2switch.sh`. Il envoie le code par SSH (`jdr-o2switch`) et complète les tables, sans toucher à `config.php` ni aux photos.
 - L'app : un envoi sur `main` la publie sur GitHub Pages. Les téléphones prennent la nouvelle version seuls, à l'ouverture de l'app ou quand elle passe en arrière-plan, jamais pendant une saisie ou en cuisine.
 
+## Images des recettes
+
+« Créer une image », dans la fiche d'une recette, la fait dessiner gratuitement :
+1. le serveur (`POST /api/image`) demande à Gemini de décrire le plat fini, en anglais, d'après le titre, les ingrédients et les étapes. Le texte reste dans le quota gratuit de Gemini ;
+2. le Worker Cloudflare `mijote-images` (`server/images/`) le dessine avec Workers AI (FLUX.1 schnell). C'est dans le quota gratuit du compte Cloudflare : 10 000 « neurones » par jour, environ 200 images ;
+3. l'app reçoit l'image et la range comme une photo.
+
+Seul le serveur appelle le Worker, avec un secret partagé : `SECRET` côté Worker (`npx wrangler secret put SECRET`), `images.secret` dans `config.php`. Mettre à jour le Worker : `npx wrangler deploy` dans `server/images/`.
+
 ## Synchro
 
 - Chaque écriture d'un compte reçoit le numéro suivant (`users.seq`). Le compte est verrouillé pendant l'envoi.

@@ -1,0 +1,11 @@
+# Dessine les images des recettes avec Workers AI (FLUX.1 schnell), dans le quota gratuit du compte Cloudflare.
+# Seul le serveur de Mijote l'appelle, avec le secret partagé (SECRET, posé par `wrangler secret put`,
+# et `images.secret` dans ~/mijote-server/config.php). Déployer : `npx wrangler deploy` dans ce dossier.
+name = "mijote-images"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[ai]
+binding = "AI"

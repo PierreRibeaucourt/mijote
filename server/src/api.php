@@ -428,6 +428,10 @@ try {
             require __DIR__ . '/gemini.php';
             gemini(user());
         })(),
+        'POST image' => (function () {
+            require __DIR__ . '/gemini.php';
+            recipe_image(user());
+        })(),
         default => fail(404, 'route'),
     };
 } catch (Throwable $e) {

@@ -2,6 +2,7 @@
 // Appels à Gemini, la clé restant sur le serveur (config.php) : elle n'apparaît jamais dans l'app.
 // - { pages } : lit les photos d'une recette (même écrite à la main) et renvoie la recette structurée ;
 // - { calories } : estime le poids et les calories de chaque ingrédient, et le poids du plat cuit.
+// recipe_image() : Gemini décrit le plat fini, le Worker Cloudflare mijote-images le dessine (gratuit).
 declare(strict_types=1);
 
 const MAX_PAGES = 8;
@@ -26,6 +27,16 @@ Estime les calories de cette recette de cuisine, d'après les tables nutritionne
   - grams : le poids réellement mangé, en grammes, pour toute la recette. Convertis les pièces, cuillères, verres, sachets et pots avec des poids moyens (un œuf moyen : 50 g sans coquille). Une mesure de volume dépend de l'ingrédient : un pot de yaourt (125 ml) contient environ 70 g de farine, 110 g de sucre ou 115 g d'huile. Sans quantité écrite (« sel », « huile pour la poêle »), compte une quantité raisonnable pour cette recette. L'eau de cuisson ou l'huile de friture qu'on jette ne compte pas, seulement ce que le plat absorbe.
   - kcal100 : les kilocalories pour 100 g de l'ingrédient, dans l'état où la liste l'indique (cru, sec, cuit, égoutté).
 - cookedGrams : le poids du plat fini, prêt à servir, en grammes. Pars de la somme des ingrédients, retire l'eau qui s'évapore à la cuisson (réduction, four, mijotage) et ajoute l'eau absorbée : les pâtes sèches pèsent environ 2,2 fois plus une fois cuites, le riz 2,5 à 3 fois, la semoule 2 fois. Sers-toi des étapes pour en juger.
+TXT;
+
+const IMAGE_PROMPT = <<<'TXT'
+Décris en anglais, pour un générateur d'images, la photo du plat de cette recette tel qu'il est servi à la fin.
+60 à 90 mots, une seule phrase descriptive, sans introduction.
+- Le plat d'abord : sa forme, ses couleurs, ses textures, la sauce, la garniture, ce qu'on voit en surface, d'après les ingrédients et les étapes. Un gâteau entier ou une part, une soupe dans un bol, un plat mijoté dans une cocotte ou une assiette creuse : ce qui est le plus naturel pour cette recette.
+- Seulement des ingrédients de la recette, et seulement ceux qu'on voit.
+- Toujours servi dans quelque chose (assiette, plat, bol, cocotte, sur une assiette ou une planche pour un gâteau), vu d'assez près : il occupe environ la moitié de l'image, centré, avec de la marge autour.
+- Le décor ensuite, sobre et un peu flou : cuisine familiale, table en bois ou plan de travail clair, lumière du jour, vue de trois quarts.
+- Ni texte, ni personne, ni main.
 TXT;
 
 function recipe_schema(): array
@@ -171,6 +182,75 @@ function gemini(array $user): never
         $last = 'gemini';
     }
     fail($last === 'quota' ? 429 : 502, $last);
+}
+
+/** Dessine le plat d'une recette. Répond l'image (JPEG), ou une erreur : config, quota, image. */
+function recipe_image(array $user): never
+{
+    $img = config()['images'] ?? null;
+    if (!is_array($img) || empty($img['url']) || empty($img['secret'])) fail(503, 'config');
+    set_time_limit(90);
+    $in = json_decode(file_get_contents('php://input') ?: '', true);
+    if (!is_array($in)) fail(400, 'input');
+    $title = trim(short($in['title'] ?? '', 200));
+    $ingredients = array_slice(array_values(array_filter(array_map(fn ($l) => short($l, 300), is_array($in['ingredients'] ?? null) ? $in['ingredients'] : []))), 0, 80);
+    $steps = array_slice(array_values(array_filter(array_map(fn ($l) => short($l, 800), is_array($in['steps'] ?? null) ? $in['steps'] : []))), 0, 40);
+    if ($title === '' && !$ingredients) fail(400, 'input');
+
+    // 1. La description, par Gemini (gratuit pour le texte). S'il ne répond pas, le titre seul suffit.
+    $prompt = '';
+    $key = config()['gemini_key'] ?? '';
+    if ($key !== '') {
+        $lines = ['Recette : ' . ($title ?: 'sans titre'), '', 'Ingrédients :'];
+        foreach ($ingredients as $l) $lines[] = "- $l";
+        $lines[] = '';
+        $lines[] = 'Étapes :';
+        foreach ($steps as $i => $l) $lines[] = ($i + 1) . ". $l";
+        $schema = ['type' => 'OBJECT', 'properties' => ['prompt' => ['type' => 'STRING']], 'required' => ['prompt']];
+        $models = config()['gemini_models'] ?? ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+        foreach ([['thinkingLevel' => 'low'], ['thinkingBudget' => 512], null] as $t) {
+            $config = ['responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.7];
+            if ($t) $config['thinkingConfig'] = $t;
+            [$status, $res] = post_json(
+                "https://generativelanguage.googleapis.com/v1beta/models/{$models[0]}:generateContent",
+                ['contents' => [['role' => 'user', 'parts' => [['text' => IMAGE_PROMPT . "\n\n" . implode("\n", $lines)]]]], 'generationConfig' => $config],
+                $key,
+            );
+            if ($status !== 400) break;
+        }
+        if ($status === 200) {
+            $data = json_decode($res, true);
+            $text = implode('', array_map(fn ($p) => $p['text'] ?? '', $data['candidates'][0]['content']['parts'] ?? []));
+            $prompt = trim((string) (json_decode($text, true)['prompt'] ?? ''));
+        } else {
+            error_log("mijote image: description $status " . substr($res, 0, 300));
+        }
+    }
+    if ($prompt === '') {
+        $prompt = "A home-cooked dish of \"$title\" (French recipe), served on a wooden kitchen table, three-quarter view, centered with space around";
+    }
+    $prompt .= '. Realistic home-cooked food photography, natural daylight, appetizing, no text, no people.';
+
+    // 2. L'image, par le Worker.
+    $ch = curl_init($img['url']);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['prompt' => $prompt], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . $img['secret']],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 60,
+    ]);
+    $bytes = curl_exec($ch);
+    $status = $bytes === false ? 0 : (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    if ($status !== 200 || !is_string($bytes) || image_type($bytes) === null) {
+        error_log("mijote image: worker $status " . (is_string($bytes) ? substr($bytes, 0, 200) : curl_error($ch)));
+        fail($status === 429 ? 429 : 502, $status === 429 ? 'quota' : 'image');
+    }
+    header('Content-Type: ' . image_type($bytes));
+    header('Content-Length: ' . strlen($bytes));
+    echo $bytes;
+    exit;
 }
 
 /** @return array{0:int,1:string} */
