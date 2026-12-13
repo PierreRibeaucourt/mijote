@@ -135,10 +135,11 @@ export async function addToList(storeId: string, entries: ListEntry[]): Promise<
     let item: ListItem | undefined
 
     if (open) {
+      // Une seule ligne par produit : ce qui ne s'additionne pas passe en précision (« + 2 »).
       const sum = addAmounts(open, e)
-      if (sum) {
-        item = { ...open, qty: sum.qty, unit: sum.unit, sources: mergeSources(open.sources, e.source) }
-      }
+      item = sum
+        ? { ...open, qty: sum.qty, unit: sum.unit, sources: mergeSources(open.sources, e.source) }
+        : combineItems(open, [{ ...open, qty: e.qty, unit: e.unit, note: e.note, sources: e.source ? [e.source] : undefined }])
     } else if (same.length) {
       const done = same[0]
       item = {
@@ -221,14 +222,15 @@ export async function mergeItems(keep: ListItem, others: ListItem[], name = keep
 }
 
 /**
- * Enregistre la fiche d'un article. Renommé comme une autre ligne de la liste
+ * Enregistre la fiche d'un article. S'il porte le nom d'une autre ligne de la liste
  * (même produit, pas encore acheté ou déjà acheté comme lui), il ne fait plus qu'un avec elle.
  * Renvoie de quoi annuler quand il y a eu fusion.
  */
 export async function saveItem(item: ListItem, changes: Partial<ListItem>): Promise<(() => Promise<void>) | null> {
   const next = { ...item, ...changes }
   const key = productKey(next.name)
-  if (key && key !== productKey(item.name)) {
+  // Même sans changer de nom (« Champignons » devenu « Champignon ») : deux lignes du même produit n'en font qu'une.
+  if (key) {
     const twins = (await live.items(item.storeId)).filter(
       (i) => i.id !== item.id && i.checked === item.checked && productKey(i.name) === key,
     )

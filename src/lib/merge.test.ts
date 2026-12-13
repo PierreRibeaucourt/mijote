@@ -80,3 +80,12 @@ describe('fusions retenues', () => {
     expect(back.remove).toEqual([productKey('crème fraîche')])
   })
 })
+
+describe('quantités qui ne s’additionnent pas', () => {
+  it('les cumule entre elles en précision', () => {
+    const a = combineItems(item('champignon', { qty: 800, unit: 'g' }), [item('champignon', { qty: 2 })])
+    expect([a.qty, a.unit, a.note]).toEqual([800, 'g', '+ 2'])
+    const b = combineItems(a, [item('champignon', { qty: 2, note: 'bruns' })])
+    expect([b.qty, b.unit, b.note]).toEqual([800, 'g', 'bruns, + 4'])
+  })
+})

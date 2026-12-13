@@ -1,3 +1,4 @@
+import { parseAmount } from './ingredient'
 import { addAmounts, formatAmount, type Amount } from './quantity'
 import { productKey } from './text'
 import type { ItemSource, ListItem, ProductAlias } from './types'
@@ -9,26 +10,39 @@ import type { ItemSource, ListItem, ProductAlias } from './types'
  * La ligne reste à acheter si l'une des lignes l'était.
  */
 export function combineItems(keep: ListItem, others: ListItem[]): ListItem {
-  let amount: Amount = { qty: keep.qty, unit: keep.unit }
-  const extras: string[] = []
+  // La quantité de la ligne, puis celles qui ne s'y additionnent pas (« + 2 », « + 1 pot »).
+  const amounts: Amount[] = [{ qty: keep.qty, unit: keep.unit }]
   const notes: string[] = []
+  const add = (a: Amount) => {
+    if (a.qty === undefined && a.unit === undefined) return
+    for (let i = 0; i < amounts.length; i++) {
+      const sum = addAmounts(amounts[i], a)
+      if (sum) {
+        amounts[i] = sum
+        return
+      }
+    }
+    amounts.push(a)
+  }
   const addNote = (n?: string) => {
     for (const part of n?.split(',') ?? []) {
       const p = part.trim()
-      if (p && !notes.some((x) => x.toLowerCase() === p.toLowerCase())) notes.push(p)
+      const extra = p.startsWith('+') ? parseAmount(p.slice(1)) : null
+      if (extra) add(extra)
+      else if (p && !notes.some((x) => x.toLowerCase() === p.toLowerCase())) notes.push(p)
     }
   }
   addNote(keep.note)
   let sources: ItemSource[] = [...(keep.sources ?? [])]
 
   for (const o of others) {
-    const sum = addAmounts(amount, o)
-    if (sum) amount = sum
-    else if (formatAmount(o)) extras.push(`+ ${formatAmount(o)}`)
+    add({ qty: o.qty, unit: o.unit })
     addNote(o.note)
     for (const s of o.sources ?? []) if (!sources.some((x) => x.recipeId === s.recipeId)) sources = [...sources, s]
   }
 
+  const [amount, ...rest] = amounts
+  const extras = rest.map((a) => formatAmount(a)).filter(Boolean).map((a) => `+ ${a}`)
   const all = [keep, ...others]
   const checked = all.every((i) => i.checked)
   return {
