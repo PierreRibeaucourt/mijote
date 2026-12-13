@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect } from 'react'
-import { InstallBanner, UpdateToast } from './components/AppBanners'
+import { InstallBanner, AutoUpdate } from './components/AppBanners'
 import { SideNav, TabBar, TimerBar } from './components/Shell'
 import { Toaster } from './components/toast'
 import { AuthScreen } from './features/auth/AuthScreen'
@@ -75,7 +75,7 @@ export function App() {
       {!cooking && <TabBar />}
       <TimerBar />
       <Toaster />
-      <UpdateToast />
+      <AutoUpdate />
       {!cooking && <InstallBanner />}
     </div>
   )

@@ -1,15 +1,23 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { isAndroid, isMobile, isStandalone, openInAppHref, promptInstall, useInstall } from '../lib/install'
 import { getPrefs, setPref } from '../lib/prefs'
 import { Button, IconButton } from './ui'
 
-/** Nouvelle version prête : on propose, on n'impose pas (pas de rechargement en plein milieu des courses). */
-export function UpdateToast() {
+/** Écrans où une saisie ou une cuisine est en cours : on n'y recharge jamais l'app. */
+const busy = () => /\/(importer|nouvelle|modifier|cuisiner)(\/|\?|$)/.test(location.hash)
+
+/**
+ * Nouvelle version prête : elle s'installe sans rien demander, au moment où personne ne s'en aperçoit.
+ * À l'ouverture ou au retour dans l'app (rien n'est encore commencé), sinon dès que l'app passe en
+ * arrière-plan. Jamais pendant une saisie ou en cuisine : on attend la sortie de ces écrans.
+ */
+export function AutoUpdate() {
+  const shownAt = useRef(Date.now())
   const {
-    needRefresh: [needRefresh, setNeedRefresh],
+    needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_url, reg) {
@@ -24,28 +32,29 @@ export function UpdateToast() {
       })
     },
   })
-  return (
-    <AnimatePresence>
-      {needRefresh && (
-        <motion.div
-          initial={{ opacity: 0, y: -16 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -16 }}
-          className="fixed inset-x-0 top-0 z-[60] flex justify-center px-3 pt-[calc(env(safe-area-inset-top)+12px)]"
-        >
-          <div className="flex items-center gap-3 rounded-full bg-ink py-1.5 pr-1.5 pl-5 text-[15px] text-bg shadow-lg">
-            Nouvelle version prête
-            <Button variant="primary" className="h-9" onClick={() => void updateServiceWorker(true)}>
-              Mettre à jour
-            </Button>
-            <button type="button" aria-label="Plus tard" className="grid size-9 place-items-center" onClick={() => setNeedRefresh(false)}>
-              <X size={18} />
-            </button>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
+
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') shownAt.current = Date.now()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [])
+
+  useEffect(() => {
+    if (!needRefresh) return
+    const apply = () => {
+      if (!busy()) void updateServiceWorker(true)
+    }
+    if (document.visibilityState === 'hidden' || Date.now() - shownAt.current < 8000) apply()
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') apply()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [needRefresh, updateServiceWorker])
+
+  return null
 }
 
 const TWO_WEEKS = 14 * 24 * 3600 * 1000
