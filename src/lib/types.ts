@@ -73,6 +73,14 @@ export interface Book extends BaseRecord {
   name: string
   order: number
   createdAt: number
+  /**
+   * Couverture sur l'étagère. Sans rien : les photos des dernières recettes du carnet.
+   * « recette » : la photo de coverRecipeId ; « creee » : une image créée, coverPhotoId.
+   * Les deux sont gardés même quand on revient à l'automatique, pour y revenir.
+   */
+  cover?: 'recette' | 'creee'
+  coverRecipeId?: string
+  coverPhotoId?: string
 }
 
 export type AisleKind =

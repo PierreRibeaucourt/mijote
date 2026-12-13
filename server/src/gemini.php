@@ -2,7 +2,7 @@
 // Appels à Gemini, la clé restant sur le serveur (config.php) : elle n'apparaît jamais dans l'app.
 // - { pages } : lit les photos d'une recette (même écrite à la main) et renvoie la recette structurée ;
 // - { calories } : estime le poids et les calories de chaque ingrédient, et le poids du plat cuit.
-// recipe_image() : Gemini décrit le plat fini, le Worker Cloudflare mijote-images le dessine (gratuit).
+// recipe_image() : Gemini décrit le plat fini (ou la couverture d'un carnet), le Worker Cloudflare mijote-images le dessine (gratuit).
 declare(strict_types=1);
 
 const MAX_PAGES = 8;
@@ -36,6 +36,15 @@ Décris en anglais, pour un générateur d'images, la photo du plat de cette rec
 - Seulement des ingrédients de la recette, et seulement ceux qu'on voit.
 - Toujours servi dans quelque chose (assiette, plat, bol, cocotte, sur une assiette ou une planche pour un gâteau), vu d'assez près : il occupe environ la moitié de l'image, centré, avec de la marge autour.
 - Le décor ensuite, sobre et un peu flou : cuisine familiale, table en bois ou plan de travail clair, lumière du jour, vue de trois quarts.
+- Ni texte, ni personne, ni main.
+TXT;
+
+const COVER_PROMPT = <<<'TXT'
+Décris en anglais, pour un générateur d'images, la photo de couverture d'un carnet de recettes familial.
+60 à 90 mots, une seule phrase descriptive, sans introduction.
+- Deux à quatre plats du carnet posés ensemble sur une table en bois, vus de dessus : les plus reconnaissables, chacun dans son plat, son assiette ou son bol.
+- Pour chacun, ce qu'on voit : formes, couleurs, textures, d'après son nom.
+- Quelques détails sobres qui vont avec le thème du carnet (un linge, des couverts, des branches de sapin pour Noël…), lumière du jour.
 - Ni texte, ni personne, ni main.
 TXT;
 
@@ -193,19 +202,27 @@ function recipe_image(array $user): never
     $in = json_decode(file_get_contents('php://input') ?: '', true);
     if (!is_array($in)) fail(400, 'input');
     $title = trim(short($in['title'] ?? '', 200));
+    // Une couverture de carnet : son nom et les titres de ses recettes.
+    $cover = ($in['kind'] ?? '') === 'carnet';
+    $recipes = array_slice(array_values(array_filter(array_map(fn ($l) => trim(short($l, 200)), is_array($in['recipes'] ?? null) ? $in['recipes'] : []))), 0, 12);
     $ingredients = array_slice(array_values(array_filter(array_map(fn ($l) => short($l, 300), is_array($in['ingredients'] ?? null) ? $in['ingredients'] : []))), 0, 80);
     $steps = array_slice(array_values(array_filter(array_map(fn ($l) => short($l, 800), is_array($in['steps'] ?? null) ? $in['steps'] : []))), 0, 40);
-    if ($title === '' && !$ingredients) fail(400, 'input');
+    if ($title === '' && !($cover ? $recipes : $ingredients)) fail(400, 'input');
 
     // 1. La description, par Gemini (gratuit pour le texte). S'il ne répond pas, le titre seul suffit.
     $prompt = '';
     $key = config()['gemini_key'] ?? '';
     if ($key !== '') {
-        $lines = ['Recette : ' . ($title ?: 'sans titre'), '', 'Ingrédients :'];
-        foreach ($ingredients as $l) $lines[] = "- $l";
-        $lines[] = '';
-        $lines[] = 'Étapes :';
-        foreach ($steps as $i => $l) $lines[] = ($i + 1) . ". $l";
+        if ($cover) {
+            $lines = ['Carnet : ' . ($title ?: 'sans nom'), '', 'Recettes :'];
+            foreach ($recipes as $l) $lines[] = "- $l";
+        } else {
+            $lines = ['Recette : ' . ($title ?: 'sans titre'), '', 'Ingrédients :'];
+            foreach ($ingredients as $l) $lines[] = "- $l";
+            $lines[] = '';
+            $lines[] = 'Étapes :';
+            foreach ($steps as $i => $l) $lines[] = ($i + 1) . ". $l";
+        }
         $schema = ['type' => 'OBJECT', 'properties' => ['prompt' => ['type' => 'STRING']], 'required' => ['prompt']];
         $models = config()['gemini_models'] ?? ['gemini-flash-lite-latest', 'gemini-flash-latest'];
         foreach ([['thinkingLevel' => 'low'], ['thinkingBudget' => 512], null] as $t) {
@@ -213,7 +230,7 @@ function recipe_image(array $user): never
             if ($t) $config['thinkingConfig'] = $t;
             [$status, $res] = post_json(
                 "https://generativelanguage.googleapis.com/v1beta/models/{$models[0]}:generateContent",
-                ['contents' => [['role' => 'user', 'parts' => [['text' => IMAGE_PROMPT . "\n\n" . implode("\n", $lines)]]]], 'generationConfig' => $config],
+                ['contents' => [['role' => 'user', 'parts' => [['text' => ($cover ? COVER_PROMPT : IMAGE_PROMPT) . "\n\n" . implode("\n", $lines)]]]], 'generationConfig' => $config],
                 $key,
             );
             if ($status !== 400) break;
@@ -226,10 +243,15 @@ function recipe_image(array $user): never
             error_log("mijote image: description $status " . substr($res, 0, 300));
         }
     }
-    if ($prompt === '') {
+    if ($prompt === '' && $cover) {
+        $dishes = $recipes ? ' (' . implode(', ', array_slice($recipes, 0, 4)) . ')' : '';
+        $prompt = "A few home-cooked French dishes from a family recipe notebook called \"$title\"$dishes, together on a wooden table, seen from above";
+    } elseif ($prompt === '') {
         $prompt = "A home-cooked dish of \"$title\" (French recipe), served on a wooden kitchen table, three-quarter view, centered with space around";
     }
-    $prompt .= '. Realistic home-cooked food photography, natural daylight, appetizing, no text, no people.';
+    $prompt .= $cover
+        ? '. Seen from above, realistic home-cooked food photography, natural daylight, appetizing, no text, no people, no hands.'
+        : '. Realistic home-cooked food photography, natural daylight, appetizing, no text, no people.';
 
     // 2. L'image, par le Worker.
     $ch = curl_init($img['url']);

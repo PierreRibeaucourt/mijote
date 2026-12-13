@@ -42,6 +42,8 @@ Les codes se saisissent dans l'app, onglet « Créer un compte » ou lien « Mot
 2. le Worker Cloudflare `mijote-images` (`server/images/`) le dessine avec Workers AI (FLUX.1 schnell). C'est dans le quota gratuit du compte Cloudflare : 10 000 « neurones » par jour, environ 200 images ;
 3. l'app reçoit l'image et la range comme une photo.
 
+La couverture d'un carnet passe par le même chemin, avec `kind: "carnet"`, le nom du carnet et les titres de ses recettes : Gemini décrit quelques-uns de ces plats posés ensemble, vus de dessus.
+
 Seul le serveur appelle le Worker, avec un secret partagé : `SECRET` côté Worker (`npx wrangler secret put SECRET`), `images.secret` dans `config.php`. Mettre à jour le Worker : `npx wrangler deploy` dans `server/images/`.
 
 ## Synchro

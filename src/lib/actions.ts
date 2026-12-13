@@ -317,6 +317,17 @@ export async function deleteBook(book: Book) {
   await remove('books', book.id)
 }
 
+/** Nouvel ordre des carnets sur l'étagère : seuls ceux qui changent de place sont réécrits. */
+export async function reorderBooks(books: Book[]) {
+  await put('books', ...books.flatMap((b, i) => (b.order === i ? [] : [{ ...b, order: i }])))
+}
+
+/** Change la couverture d'un carnet, relu juste avant pour ne rien écraser. */
+export async function setBookCover(id: string, changes: Pick<Book, 'cover'> & Partial<Pick<Book, 'coverRecipeId' | 'coverPhotoId'>>) {
+  const book = await db.books.get(id)
+  if (book && !book.deleted) await put('books', { ...book, ...changes })
+}
+
 export async function toggleRecipeBook(recipe: Recipe, bookId: string, on: boolean) {
   const ids = (recipe.bookIds ?? []).filter((b) => b !== bookId)
   await put('recipes', { ...recipe, bookIds: on ? [...ids, bookId] : ids })
