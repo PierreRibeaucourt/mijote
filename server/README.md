@@ -64,7 +64,7 @@ Pendant ce temps, l'app s'ouvre normalement sur les données de l'appareil. Sans
 2. **Installation**, une fois :
    `scp server/bin/install.sh jdr-o2switch:mijote-install.sh`, puis
    `ssh jdr-o2switch "SUPABASE_URL=… SUPABASE_KEY=… bash mijote-install.sh"` (adresse et clé publique du projet Supabase, celles de `.env.local`).
-   Le script crée le sous-domaine, la base et `config.php`, et demande le certificat HTTPS.
+   Le script crée le sous-domaine, la base et `config.php`. Le certificat HTTPS ne vient pas seul (pas d'AutoSSL sur ce compte) : cPanel › Sécurité › Let's Encrypt™ SSL, ligne du sous-domaine, « + Issue ».
 3. **Clé Gemini** : dans cPanel › Gestionnaire de fichiers, ouvrir `mijote-server/config.php` et coller la clé entre les guillemets de `gemini_key`.
 4. **Serveur en ligne** : `bash scripts/deploy-o2switch.sh`. Vérifier que https://mijote.ribeaucourt.fr/api/head répond `{"error":"auth"}` en HTTPS.
 5. **App en ligne** : fusionner `o2switch` dans `main`. Les téléphones basculent à leur prochaine ouverture.
