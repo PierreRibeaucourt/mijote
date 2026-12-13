@@ -448,6 +448,12 @@ export async function setNutrition(id: string, nutrition: Nutrition) {
   if (r && !r.deleted) await put('recipes', { ...r, nutrition })
 }
 
+/** Pose l'image sur une recette qui n'en a pas : une photo ajoutée entre-temps n'est jamais remplacée. */
+export async function attachPhoto(recipeId: string, photoId: string) {
+  const r = await db.recipes.get(recipeId)
+  if (r && !r.deleted && !r.photoId) await put('recipes', { ...r, photoId })
+}
+
 export async function deleteRecipe(r: Recipe) {
   const meals = await db.meals.where('recipeId').equals(r.id).filter((m) => !m.deleted).toArray()
   await put('meals', ...meals.map((m) => ({ ...m, recipeId: undefined })))

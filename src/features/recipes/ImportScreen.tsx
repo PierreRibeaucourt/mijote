@@ -1,24 +1,37 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Camera, ClipboardPaste, Copy } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ClipboardPaste, Copy, ScanText } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { celebrate } from '../../components/effects'
 import { toast } from '../../components/toast'
 import { Button, IconButton, Overline, TextArea, iconProps } from '../../components/ui'
-import { recipeFromParsed, saveRecipe } from '../../lib/actions'
+import { attachPhoto, recipeFromParsed, saveRecipe } from '../../lib/actions'
 import { chord } from '../../lib/feedback'
 import { formatIngredientParts } from '../../lib/quantity'
-import { isOnlyUrl, parseRecipe } from '../../lib/recipeParser'
+import { isOnlyUrl, parseRecipe, type ParsedRecipe } from '../../lib/recipeParser'
 import { CLAUDE_INSTRUCTION } from '../../lib/recipeText'
 import { goUp, navigate } from '../../lib/router'
+import { DishImageField } from './DishImageField'
 import { recipeMeta } from './parts'
 
 export const DRAFT_KEY = 'mijote:brouillon'
+
+/** La recette lue, avec l'image choisie, passée à la fiche pour être corrigée. */
+export type ImportDraft = ParsedRecipe & { photoId?: string }
 
 export function ImportScreen() {
   const [text, setText] = useState(() => sessionStorage.getItem('mijote:partage') ?? '')
   useEffect(() => sessionStorage.removeItem('mijote:partage'), [])
   const parsed = useMemo(() => parseRecipe(text), [text])
   const canPaste = typeof navigator.clipboard?.readText === 'function'
+  const [photoId, setPhotoId] = useState<string>()
+  const [drawing, setDrawing] = useState(false)
+  const saved = useRef<string | null>(null)
+
+  const onImage = (pid?: string) => {
+    // Enregistrée pendant la création : l'image rejoint la recette dès qu'elle arrive.
+    if (!saved.current) setPhotoId(pid)
+    else if (pid) void attachPhoto(saved.current, pid)
+  }
 
   const paste = async () => {
     try {
@@ -30,8 +43,10 @@ export function ImportScreen() {
 
   const save = async () => {
     if (!parsed) return
-    const r = recipeFromParsed(parsed)
+    const r = recipeFromParsed(parsed, { photoId })
+    saved.current = r.id
     await saveRecipe(r)
+    if (drawing) toast("L'image arrive dans un instant")
     celebrate()
     chord()
     navigate(`recettes/${r.id}`, { replace: true })
@@ -39,7 +54,7 @@ export function ImportScreen() {
 
   const correct = () => {
     if (!parsed) return
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(parsed))
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...parsed, photoId } satisfies ImportDraft))
     navigate('recettes/nouvelle?import=1', { replace: true })
   }
 
@@ -53,8 +68,8 @@ export function ImportScreen() {
             <ArrowLeft {...iconProps} />
           </IconButton>
           <h1 className="flex-1 font-display text-[24px] font-medium tracking-tight">Importer une recette</h1>
-          <IconButton label="Prendre la recette en photo" onClick={() => navigate('recettes/photo', { replace: true })}>
-            <Camera {...iconProps} />
+          <IconButton label="Lire une recette en photo" onClick={() => navigate('recettes/photo', { replace: true })}>
+            <ScanText {...iconProps} />
           </IconButton>
           {canPaste && (
             <Button icon={<ClipboardPaste size={17} strokeWidth={1.9} />} onClick={paste} className="mr-2">
@@ -91,6 +106,13 @@ export function ImportScreen() {
                 exit={{ opacity: 0 }}
                 className="rounded-3xl bg-surface p-5 md:p-6"
               >
+                <DishImageField
+                  className="mb-5"
+                  photoId={photoId}
+                  onChange={onImage}
+                  onDrawing={setDrawing}
+                  recipe={() => recipeFromParsed(parsed)}
+                />
                 <div className="font-display text-[26px] leading-tight font-medium tracking-tight">{parsed.title}</div>
                 {parsed.description && <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{parsed.description}</p>}
                 <p className="mt-3 text-[14px] text-ink-3">
@@ -167,7 +189,9 @@ export function ImportScreen() {
           >
             <div className="mx-auto flex max-w-xl items-center gap-2 rounded-full bg-surface p-1.5 shadow-[0_8px_30px_rgba(40,28,20,0.14)]">
               <span className="min-w-0 flex-1 truncate pl-3 text-[15px] text-ink-2">{parsed.title}</span>
-              <Button onClick={correct}>Corriger</Button>
+              <Button onClick={correct} disabled={drawing}>
+                Corriger
+              </Button>
               <Button variant="primary" onClick={save}>
                 Enregistrer
               </Button>

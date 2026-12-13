@@ -1,21 +1,20 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import { motion } from 'motion/react'
-import { ImagePlus, LoaderCircle, Plus, Sparkles, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SortableRows } from '../../components/SortableRows'
 import { toast } from '../../components/toast'
 import { Button, IconButton, Input, Label, SectionTitle, Stepper, TextArea, cx, iconProps } from '../../components/ui'
-import { recipeFromParsed, saveRecipe, storePhoto, updateMeal } from '../../lib/actions'
+import { recipeFromParsed, saveRecipe, updateMeal } from '../../lib/actions'
 import { db } from '../../lib/db'
-import { usePhotoUrl } from '../../lib/hooks'
 import { parseIngredient } from '../../lib/ingredient'
-import { parseDraft, type ParsedRecipe } from '../../lib/recipeParser'
-import { createRecipeImage, ImageError } from '../../lib/recipeImage'
+import { parseDraft } from '../../lib/recipeParser'
 import { recipeToText } from '../../lib/recipeText'
 import { goBack, goUp, navigate } from '../../lib/router'
 import { uid } from '../../lib/text'
 import type { Ingredient, Recipe } from '../../lib/types'
-import { DRAFT_KEY } from './ImportScreen'
+import { DishImageField } from './DishImageField'
+import { DRAFT_KEY, type ImportDraft } from './ImportScreen'
 
 const emptyIngredient = (): Ingredient => ({ id: uid(), raw: '', name: '' })
 
@@ -71,9 +70,6 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
   const mealId = query.get('repas')
   const focusNext = useRef<string | null>(null)
   const inputs = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>())
-  const fileInput = useRef<HTMLInputElement>(null)
-  const photo = usePhotoUrl(draft?.photoId)
-  const [drawing, setDrawing] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -83,7 +79,8 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
         return
       }
       const raw = query.get('import') ? sessionStorage.getItem(DRAFT_KEY) : null
-      if (raw) setDraft(recipeFromParsed(JSON.parse(raw) as ParsedRecipe))
+      const imported = raw ? (JSON.parse(raw) as ImportDraft) : null
+      if (imported) setDraft(recipeFromParsed(imported, { photoId: imported.photoId }))
       else setDraft(blank(query.get('titre') ?? ''))
     })()
     // Chargé une seule fois : la suite vit dans le brouillon.
@@ -105,32 +102,6 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
       fn(c)
       return c
     })
-
-  /** Fait dessiner le plat. Une photo déjà là reste récupérable : « Annuler » la remet. */
-  async function draw() {
-    if (!draft || drawing) return
-    setDrawing(true)
-    const before = draft.photoId
-    try {
-      const pid = await storePhoto(await createRecipeImage(draft))
-      update((d) => {
-        d.photoId = pid
-      })
-      if (before) {
-        toast('Nouvelle image', {
-          label: 'Annuler',
-          run: () =>
-            update((d) => {
-              d.photoId = before
-            }),
-        })
-      }
-    } catch (e) {
-      toast(e instanceof ImageError ? e.message : "L'image n'a pas pu être créée. Réessaie dans un instant.")
-    } finally {
-      setDrawing(false)
-    }
-  }
 
   const bind = (key: string) => (el: HTMLInputElement | HTMLTextAreaElement | null) => {
     if (el) inputs.current.set(key, el)
@@ -236,70 +207,15 @@ export function RecipeEditor({ id, query }: { id?: string; query: URLSearchParam
           />
         ) : (
           <div className="flex flex-col gap-8">
-            <div>
-              <input type="file" accept="image/*" hidden ref={fileInput} onChange={async (e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (!f) return
-                try {
-                  const pid = await storePhoto(f)
-                  update((d) => {
-                    d.photoId = pid
-                  })
-                } catch {
-                  toast("Cette image n'a pas pu être lue")
-                }
-              }} />
-              {photo ? (
-                <div className="relative">
-                  <img src={photo} alt="" className="aspect-[16/10] w-full rounded-3xl object-cover" />
-                  {drawing && (
-                    <div className="absolute inset-0 grid place-items-center rounded-3xl bg-surface/60 backdrop-blur-sm">
-                      <LoaderCircle size={24} strokeWidth={1.75} className="animate-spin text-ink-2" />
-                    </div>
-                  )}
-                  <div className="absolute right-3 bottom-3 flex gap-2">
-                    <IconButton
-                      label="Créer une autre image"
-                      className="bg-surface/90 text-ink backdrop-blur"
-                      onClick={draw}
-                      disabled={drawing}
-                    >
-                      <Sparkles size={18} strokeWidth={1.75} />
-                    </IconButton>
-                    <Button className="bg-surface/90 backdrop-blur" onClick={() => fileInput.current?.click()}>
-                      Changer
-                    </Button>
-                    <Button
-                      className="bg-surface/90 backdrop-blur"
-                      onClick={() =>
-                        update((d) => {
-                          d.photoId = undefined
-                        })
-                      }
-                    >
-                      Retirer
-                    </Button>
-                  </div>
-                </div>
-              ) : drawing ? (
-                <div className="grid aspect-[16/10] w-full place-items-center rounded-3xl bg-sunken">
-                  <div className="flex items-center gap-2 text-[15px] text-ink-2">
-                    <LoaderCircle size={18} strokeWidth={1.75} className="animate-spin" />
-                    Création de l'image…
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  <Button icon={<ImagePlus size={18} strokeWidth={1.75} />} onClick={() => fileInput.current?.click()}>
-                    Ajouter une photo
-                  </Button>
-                  <Button icon={<Sparkles size={18} strokeWidth={1.75} />} onClick={draw}>
-                    Créer une image
-                  </Button>
-                </div>
-              )}
-            </div>
+            <DishImageField
+              photoId={draft.photoId}
+              recipe={() => draft}
+              onChange={(pid) =>
+                update((d) => {
+                  d.photoId = pid
+                })
+              }
+            />
 
             <div className="flex flex-col gap-3">
               <input

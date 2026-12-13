@@ -1,7 +1,5 @@
 import { ApiError, api, apiAvailable, storedSession } from './api'
-import { storePhoto } from './actions'
-import { put } from './data'
-import { db } from './db'
+import { attachPhoto, storePhoto } from './actions'
 import type { Book, Recipe } from './types'
 
 const MESSAGES: Record<string, string> = {
@@ -37,9 +35,7 @@ export function createBookCover(book: Book, recipes: Recipe[]): Promise<Blob> {
 export async function fillMissingImages(recipes: Recipe[], onStep: (done: number) => void): Promise<number> {
   let done = 0
   for (const r of recipes) {
-    const pid = await storePhoto(await createRecipeImage(r))
-    const fresh = await db.recipes.get(r.id)
-    if (fresh && !fresh.deleted && !fresh.photoId) await put('recipes', { ...fresh, photoId: pid })
+    await attachPhoto(r.id, await storePhoto(await createRecipeImage(r)))
     onStep(++done)
   }
   return done
