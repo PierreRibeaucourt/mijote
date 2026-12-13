@@ -1,13 +1,16 @@
 -- Mijote : base MariaDB du serveur o2switch. Relançable sans risque (php bin/schema.php).
 
 -- Comptes. « seq » compte les écritures du compte : c'est le curseur de synchro.
+-- Un compte venu de Supabase garde son identifiant ; il n'a pas de mot de passe tant qu'on ne l'a
+-- pas tapé une fois (son appareil s'est connecté avec sa session Supabase).
 CREATE TABLE IF NOT EXISTS users (
   id         CHAR(36)        NOT NULL PRIMARY KEY,
   email      VARCHAR(190)    NOT NULL UNIQUE,
-  pass_hash  VARCHAR(255)    NOT NULL,
+  pass_hash  VARCHAR(255)    NULL,
   seq        BIGINT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ALTER TABLE users MODIFY pass_hash VARCHAR(255) NULL;
 
 -- Sessions : seule l'empreinte du jeton est gardée, jamais le jeton.
 CREATE TABLE IF NOT EXISTS tokens (

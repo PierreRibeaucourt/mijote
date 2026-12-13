@@ -7,6 +7,8 @@ export interface OutboxEntry {
   id: string
   /** Change à chaque écriture : une entrée n'est retirée que si elle n'a pas bougé pendant l'envoi. */
   stamp: string
+  /** Envoi en bloc de tout l'appareil : le serveur garde la plus récente de sa version et de celle-ci. */
+  merge?: 1
 }
 
 export interface PhotoRow {

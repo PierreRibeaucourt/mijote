@@ -21,9 +21,10 @@ if ($what === 'invitation') {
     }
     echo new_code('reset', $email, '1 DAY'), "\n";
 } elseif ($what === 'comptes') {
-    foreach (q('SELECT u.email, u.created_at, COUNT(DISTINCT t.hash) sessions, (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.deleted = 0) objets
+    foreach (q('SELECT u.email, u.created_at, u.pass_hash IS NULL sans_mdp, COUNT(DISTINCT t.hash) sessions, (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.deleted = 0) objets
                 FROM users u LEFT JOIN tokens t ON t.user_id = u.id GROUP BY u.id ORDER BY u.created_at') as $u) {
-        echo "{$u['email']}  créé le {$u['created_at']}  {$u['objets']} objets  {$u['sessions']} appareil(s) connecté(s)\n";
+        $mdp = $u['sans_mdp'] ? '  (pas encore de mot de passe ici : connexion par la session Supabase)' : '';
+        echo "{$u['email']}  créé le {$u['created_at']}  {$u['objets']} objets  {$u['sessions']} appareil(s) connecté(s)$mdp\n";
     }
 } elseif ($what === 'supprimer') {
     $email = norm_email($argv[2] ?? '');

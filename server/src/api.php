@@ -108,8 +108,10 @@ function login(): never
     $password = (string) ($in->password ?? '');
     throttle($email);
     $u = one('SELECT id, email, pass_hash FROM users WHERE email = ?', [$email]);
-    // Compte inconnu : un calcul aussi long qu'une vérification, pour ne pas le trahir par la durée.
-    $ok = $u ? password_verify($password, $u['pass_hash']) : (password_hash($password, PASSWORD_ARGON2ID) && false);
+    $hash = $u['pass_hash'] ?? null;
+    // Compte inconnu ou encore sans mot de passe (venu de Supabase) : un calcul aussi long qu'une
+    // vérification, pour ne pas le trahir par la durée. L'app essaie alors l'ancien serveur.
+    $ok = $hash !== null ? password_verify($password, $hash) : (password_hash($password, PASSWORD_ARGON2ID) && false);
     if (!$u || !$ok) {
         failed($email);
         fail(400, 'credentials');
@@ -163,6 +165,82 @@ function signup(): never
     open_session($user);
 }
 
+/**
+ * Le compte Supabase que désigne un jeton de session, vérifié par Supabase lui-même.
+ * null si Supabase refuse le jeton ; 502 si Supabase ne répond pas (l'app réessaiera).
+ */
+function supabase_user(array $cfg, string $token): ?array
+{
+    if ($token === '' || strlen($token) > 4096 || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token)) return null;
+    $ch = curl_init(rtrim($cfg['url'], '/') . '/auth/v1/user');
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPHEADER => ['apikey: ' . $cfg['key'], 'Authorization: Bearer ' . $token],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+    ]);
+    $res = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($res === false || $status === 0 || $status >= 500 || $status === 429) fail(502, 'upstream');
+    if ($status !== 200) return null;
+    $u = json_decode((string) $res, true);
+    if (!is_array($u) || !is_string($u['id'] ?? null) || !is_string($u['email'] ?? null) || !is_string($u['created_at'] ?? null)) return null;
+    if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $u['id'])) return null;
+    return $u;
+}
+
+/**
+ * Passage depuis l'ancien serveur, sans rien retaper : l'appareil présente sa session Supabase,
+ * Supabase confirme de quel compte il s'agit, et une session s'ouvre ici sur le compte de même
+ * identifiant, créé au premier passage. Les données, elles, arrivent par la synchro de l'appareil.
+ * Un mot de passe joint (tapé sur un nouvel appareil, vérifié par Supabase) devient celui du compte
+ * s'il n'en a pas encore.
+ */
+function legacy(): never
+{
+    $cfg = config()['legacy'] ?? [];
+    if (empty($cfg['url']) || empty($cfg['key']) || empty($cfg['created_before'])) fail(404, 'route');
+    $in = body();
+    $password = (string) ($in->password ?? '');
+    if (strlen($password) > 200) fail(400, 'input');
+    throttle(null);
+    $sb = supabase_user($cfg, (string) ($in->access_token ?? ''));
+    $email = $sb ? norm_email($sb['email']) : '';
+    // Seuls les comptes de l'époque Supabase : un compte créé là-bas après l'installation n'entre pas.
+    $known = $sb && filter_var($email, FILTER_VALIDATE_EMAIL)
+        && new DateTimeImmutable($sb['created_at']) < new DateTimeImmutable($cfg['created_before']);
+    if (!$known) {
+        failed(null);
+        fail(400, 'legacy');
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    $u = one('SELECT id, email, pass_hash FROM users WHERE id = ? FOR UPDATE', [$sb['id']]);
+    if (!$u) {
+        // Même e-mail sur un compte créé ici par invitation : on ne mélange pas deux comptes.
+        if (one('SELECT id FROM users WHERE email = ?', [$email])) {
+            $pdo->rollBack();
+            fail(409, 'exists');
+        }
+        $u = ['id' => $sb['id'], 'email' => $email, 'pass_hash' => null];
+        q('INSERT INTO users (id, email, pass_hash) VALUES (?, ?, NULL)', [$u['id'], $email]);
+    }
+    if ($password !== '') {
+        if ($u['pass_hash'] === null) {
+            q('UPDATE users SET pass_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_ARGON2ID), $u['id']]);
+        } elseif (!password_verify($password, $u['pass_hash'])) {
+            // Le mot de passe a été changé ici depuis : l'ancien ne rouvre pas le compte.
+            $pdo->rollBack();
+            failed($email);
+            fail(400, 'credentials');
+        }
+    }
+    $pdo->commit();
+    open_session($u);
+}
+
 function logout(): never
 {
     $token = bearer();
@@ -199,7 +277,8 @@ function push(): never
         if (!$data instanceof stdClass) fail(400, 'input');
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($json === false || strlen($json) > RECORD_MAX) fail(400, 'input');
-        $clean[] = [$id, $collection, $json, $deleted ? 1 : 0];
+        $at = is_int($data->updatedAt ?? null) || is_float($data->updatedAt ?? null) ? (float) $data->updatedAt : 0.0;
+        $clean[] = [$id, $collection, $json, $deleted ? 1 : 0, !empty($r->merge), $at];
     }
     if (!$clean) reply(200, ['seq' => (int) $u['seq']]);
 
@@ -210,12 +289,29 @@ function push(): never
         'INSERT INTO records (user_id, id, collection, data, deleted, seq) VALUES (?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE collection = VALUES(collection), data = VALUES(data), deleted = VALUES(deleted), seq = VALUES(seq)',
     );
-    foreach ($clean as [$id, $collection, $json, $deleted]) {
+    // « merge » : tout le contenu d'un appareil, envoyé d'un bloc (déménagement, passage à un compte).
+    // Là, la version la plus récente gagne : un vieil objet ne recouvre pas une modification faite
+    // depuis sur un autre appareil, ni ne ressuscite un objet supprimé. La version gardée reçoit un
+    // nouveau numéro, pour que l'appareil qui l'envoyait la reçoive à son tour.
+    $current = $pdo->prepare("SELECT JSON_VALUE(data, '$.updatedAt') + 0 AS at FROM records WHERE user_id = ? AND id = ?");
+    $bump = $pdo->prepare('UPDATE records SET seq = ? WHERE user_id = ? AND id = ?');
+    $kept = 0;
+    foreach ($clean as [$id, $collection, $json, $deleted, $merge, $at]) {
+        if ($merge) {
+            $current->execute([$u['id'], $id]);
+            $cur = $current->fetch();
+            $current->closeCursor();
+            if ($cur && (float) $cur['at'] > $at) {
+                $bump->execute([++$seq, $u['id'], $id]);
+                $kept++;
+                continue;
+            }
+        }
         $st->execute([$u['id'], $id, $collection, $json, $deleted, ++$seq]);
     }
     q('UPDATE users SET seq = ? WHERE id = ?', [$seq, $u['id']]);
     $pdo->commit();
-    reply(200, ['seq' => $seq]);
+    reply(200, ['seq' => $seq, 'kept' => $kept]);
 }
 
 /** Les écritures postérieures au numéro « since », dans l'ordre. Les objets sont renvoyés tels que stockés. */
@@ -300,6 +396,20 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $route = trim((string) preg_replace('#^.*?/api(?=/|$)#', '', $path), '/');
 
 try {
+    // L'app est servie ailleurs (GitHub Pages) : le navigateur ne l'autorise à appeler l'API que si
+    // l'API nomme son adresse. Les autres sites n'ont pas accès, même avec un jeton.
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    if ($origin !== '' && in_array($origin, config()['origins'] ?? [], true)) {
+        header("Access-Control-Allow-Origin: $origin");
+        header('Access-Control-Allow-Headers: Authorization, Content-Type');
+        header('Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS');
+        header('Access-Control-Max-Age: 86400');
+    }
+    header('Vary: Origin');
+    if ($method === 'OPTIONS') {
+        http_response_code(204);
+        exit;
+    }
     if (preg_match('#^photos/([A-Za-z0-9_-]{1,100})$#', $route, $m)) {
         if ($method === 'PUT') put_photo($m[1]);
         if ($method === 'GET') get_photo($m[1]);
@@ -308,6 +418,7 @@ try {
     match ("$method $route") {
         'POST auth/login' => login(),
         'POST auth/signup' => signup(),
+        'POST auth/legacy' => legacy(),
         'POST auth/logout' => logout(),
         'GET auth/me' => me(),
         'POST push' => push(),

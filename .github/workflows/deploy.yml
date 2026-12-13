@@ -29,6 +29,9 @@ jobs:
         env:
           # Variables du dépôt (Settings > Secrets and variables > Actions > Variables).
           # Sans elles, l'app fonctionne sans compte, données sur l'appareil seulement.
+          # Le serveur de Mijote (o2switch) : comptes, synchro, photos, Gemini.
+          VITE_API_URL: https://mijote.ribeaucourt.fr/api
+          # L'ancien serveur, lu une fois par chaque appareil au passage sur le nouveau.
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/configure-pages@v6

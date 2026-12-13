@@ -14,4 +14,10 @@ return [
     'gemini_models' => ['gemini-flash-lite-latest', 'gemini-flash-latest'],
     // Dossier des photos de recettes (hors du dossier public).
     'photos_dir' => __DIR__ . '/data/photos',
+    // Adresses d'où l'app a le droit d'appeler l'API (l'app est servie par GitHub Pages).
+    'origins' => ['https://pierreribeaucourt.github.io'],
+    // Ancien serveur : un appareil connecté à Supabase passe ici sans rien retaper. L'adresse et la
+    // clé publique du projet (celles que l'app embarque déjà) ; seuls les comptes Supabase créés
+    // avant « created_before » sont acceptés.
+    'legacy' => ['url' => '', 'key' => '', 'created_before' => ''],
 ];

@@ -27,6 +27,11 @@ function setStatus(s: SyncStatus) {
   listeners.forEach((l) => l())
 }
 
+/** Pendant le passage à ce serveur, la synchro n'a pas commencé mais l'écran montre où on en est. */
+export function showSyncStatus(s: 'syncing' | 'offline' | 'error') {
+  if (!isSyncOn()) setStatus(s)
+}
+
 export const syncState = {
   subscribe(l: () => void) {
     listeners.add(l)
@@ -104,7 +109,7 @@ async function push() {
       entries.map(async (e) => {
         const rec = (await coll(e.collection).get(e.id)) as BaseRecord | undefined
         const { deleted, ...data } = rec ?? { id: e.id, updatedAt: Date.now() }
-        return { id: e.id, collection: e.collection, data, deleted: !rec || !!deleted }
+        return { id: e.id, collection: e.collection, data, deleted: !rec || !!deleted, ...(e.merge ? { merge: true } : {}) }
       }),
     )
     await api('push', { method: 'POST', json: { rows }, timeout: 30_000 })
@@ -133,16 +138,19 @@ interface Row {
 /** Dernier numéro d'écriture reçu du serveur. */
 let cursor = 0
 
+/** Propre à ce serveur : « cursor: » est celui de l'ancien (Supabase), laissé tel quel. */
+const cursorKey = () => `seq:${userId}`
+
 async function pull() {
-  const cursorKey = `cursor:${userId}`
-  const saved = await getMeta<unknown>(cursorKey)
+  const key = cursorKey()
+  const saved = await getMeta<unknown>(key)
   cursor = typeof saved === 'number' ? saved : 0
   for (;;) {
     const { rows, more } = await api<{ rows: Row[]; more: boolean }>(`pull?since=${cursor}`, { timeout: 30_000 })
     if (!rows.length) break
     await apply(rows)
     cursor = rows[rows.length - 1].seq
-    await setMeta(cursorKey, cursor)
+    await setMeta(key, cursor)
     if (!more) break
   }
 }
@@ -246,17 +254,22 @@ export function stopSync() {
   setStatus('off')
 }
 
-/** Met toutes les données locales dans la file d'envoi (passage d'un usage sans compte à un compte). */
+/**
+ * Met toutes les données locales dans la file d'envoi, en mode fusion (passage d'un usage sans compte
+ * à un compte, ou de l'ancien serveur à celui-ci) : le serveur garde la version la plus récente.
+ */
 export async function enqueueAll() {
   for (const c of COLLECTIONS) {
     const all = (await coll(c).toArray()) as BaseRecord[]
-    await db.outbox.bulkPut(all.map((r) => ({ key: `${c}:${r.id}`, collection: c, id: r.id, stamp: crypto.randomUUID() })))
+    await db.outbox.bulkPut(
+      all.map((r) => ({ key: `${c}:${r.id}`, collection: c, id: r.id, stamp: crypto.randomUUID(), merge: 1 as const })),
+    )
   }
   await db.photos.toCollection().modify({ uploaded: 0 })
 }
 
 /** Oublie le curseur pour tout relire depuis le serveur. */
 export async function resyncAll() {
-  if (userId) await db.meta.delete(`cursor:${userId}`)
+  if (userId) await db.meta.delete(cursorKey())
   requestSync(0)
 }
