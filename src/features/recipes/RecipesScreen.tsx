@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Ellipsis,
   ImageIcon,
+  Images,
   ListChecks,
   PenLine,
   Pencil,
@@ -72,6 +73,7 @@ export function RecipesScreen({ bookId, query }: { bookId?: string; query?: URLS
   // Un carnet tout juste créé s'ouvre sur le choix de ses recettes.
   const [choosing, setChoosing] = useState(query?.get('choisir') === '1')
   const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
 
   // Les dernières recettes arrivées d'abord ; ranger une recette ne la fait pas remonter.
   const sorted = useMemo(() => [...(recipes ?? [])].sort((a, b) => b.createdAt - a.createdAt), [recipes])
@@ -95,6 +97,11 @@ export function RecipesScreen({ bookId, query }: { bookId?: string; query?: URLS
   const snap = () => {
     setAdding(false)
     camera.current?.click()
+  }
+  // Une recette déjà prise en photo, avant d'ouvrir l'app.
+  const pickPhotos = () => {
+    setAdding(false)
+    gallery.current?.click()
   }
   const onPhotos = (files: File[]) => {
     pendingPhotos.splice(0, pendingPhotos.length, ...files)
@@ -178,6 +185,9 @@ export function RecipesScreen({ bookId, query }: { bookId?: string; query?: URLS
               <Button variant="primary" size="lg" icon={<Camera size={18} strokeWidth={1.9} />} onClick={snap}>
                 Prendre en photo
               </Button>
+              <Button variant="ghost" onClick={pickPhotos}>
+                Choisir des photos dans la galerie
+              </Button>
               <Button variant="ghost" onClick={() => navigate('recettes/importer')}>
                 Importer depuis Claude
               </Button>
@@ -229,7 +239,7 @@ export function RecipesScreen({ bookId, query }: { bookId?: string; query?: URLS
         )}
       </main>
 
-      <PhotoInputs camera={camera} onFiles={onPhotos} />
+      <PhotoInputs camera={camera} gallery={gallery} onFiles={onPhotos} />
       <Sheet
         open={adding}
         onClose={() => setAdding(false)}
@@ -238,6 +248,10 @@ export function RecipesScreen({ bookId, query }: { bookId?: string; query?: URLS
         <SheetAction icon={<Camera {...iconProps} />} onClick={snap}>
           Prendre en photo
           <span className="block text-[14px] text-ink-3">Une ou plusieurs pages, même écrites à la main</span>
+        </SheetAction>
+        <SheetAction icon={<Images {...iconProps} />} onClick={pickPhotos}>
+          Choisir dans la galerie
+          <span className="block text-[14px] text-ink-3">Des photos de recette déjà prises</span>
         </SheetAction>
         <SheetAction
           icon={<ClipboardPaste {...iconProps} />}
