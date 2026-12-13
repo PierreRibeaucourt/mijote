@@ -506,7 +506,22 @@ export async function addMeal(fields: {
   recipeId?: string
   servings?: number
 }): Promise<Meal> {
-  const siblings = (await live.meals(fields.weekStart)).filter((m) => m.date === fields.date && m.slot === fields.slot)
+  const week = await live.meals(fields.weekStart)
+  // Posée sur un créneau, une recette qui attendait dans « À caser » cette semaine en sort :
+  // c'est ce repas-là qu'on déplace (il garde sa note et ses parts), pas un doublon.
+  if (fields.date) {
+    const title = productKey(fields.title)
+    const waiting = week
+      .filter((m) => m.date === null)
+      .sort((a, b) => a.order - b.order)
+      .find((m) => (fields.recipeId ? m.recipeId === fields.recipeId : false) || (!m.recipeId && productKey(m.title) === title))
+    if (waiting) {
+      const moved = { ...waiting, recipeId: waiting.recipeId ?? fields.recipeId, servings: waiting.servings ?? fields.servings }
+      await moveMeal(moved, fields.weekStart, fields.date, fields.slot)
+      return { ...moved, date: fields.date, slot: fields.slot }
+    }
+  }
+  const siblings = week.filter((m) => m.date === fields.date && m.slot === fields.slot)
   const meal: Meal = {
     id: uid(),
     ...fields,
