@@ -7,7 +7,7 @@ import { Sheet, SheetAction } from '../../components/Sheet'
 import { flyTo } from '../../components/effects'
 import { toast } from '../../components/toast'
 import { Button, CheckAll, CheckCircle, IconButton, Overline, SectionTitle, Stepper, cx, iconProps } from '../../components/ui'
-import { addMeal, addToList, deleteRecipe, duplicateRecipe, recipeEntries } from '../../lib/actions'
+import { addMeal, addToList, deleteRecipe, duplicateRecipe, recipeEntries, redirectedText } from '../../lib/actions'
 import { dayName, today, weekStartOf } from '../../lib/dates'
 import { db, live } from '../../lib/db'
 import { buzz, softTick } from '../../lib/feedback'
@@ -316,14 +316,16 @@ function RecipeView({ recipe, query }: { recipe: Recipe; query: URLSearchParams 
               const sources = [...document.querySelectorAll<HTMLElement>('[data-ing]')].filter((el) =>
                 selected.has(el.dataset.ing!),
               )
-              await addToList(storeId, entries)
+              const { redirected } = await addToList(storeId, entries)
               flyTo(sources, '[data-tab="liste"]')
               buzz([10, 40, 10])
               setShopping(false)
-              toast(`${entries.length} ingrédient${entries.length > 1 ? 's' : ''} ajouté${entries.length > 1 ? 's' : ''} à ${storeName}`, {
-                label: 'Voir',
-                run: () => navigate('liste'),
-              })
+              const more = redirectedText(redirected)
+              toast(
+                `${entries.length} ingrédient${entries.length > 1 ? 's' : ''} ajouté${entries.length > 1 ? 's' : ''} à ${storeName}${more ? ` · ${more}` : ''}`,
+                { label: 'Voir', run: () => navigate('liste') },
+                more ? 6500 : undefined,
+              )
             }}
           />
         )}

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUp } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { IconButton, cx } from '../../components/ui'
+import { toast } from '../../components/toast'
 import { addToList } from '../../lib/actions'
 import { live } from '../../lib/db'
 import { softTick } from '../../lib/feedback'
@@ -35,10 +36,11 @@ export function AddBar({ store, items, onAdded }: { store: Store; items: ListIte
   const add = async (value: string) => {
     const p = parseIngredient(value)
     if (!p.name.trim()) return
-    const ids = await addToList(store.id, [{ name: p.name, qty: p.qty, unit: p.unit, note: p.note }])
+    const { ids, redirected } = await addToList(store.id, [{ name: p.name, qty: p.qty, unit: p.unit, note: p.note }])
     setText('')
     softTick()
     onAdded(ids)
+    if (redirected.length) toast(`Ajouté à la ligne ${capitalize(redirected[0].into)}`)
     input.current?.focus()
   }
 

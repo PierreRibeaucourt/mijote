@@ -1,6 +1,6 @@
-export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles' | 'pantry' | 'books'
+export type Collection = 'recipes' | 'stores' | 'listItems' | 'meals' | 'productAisles' | 'pantry' | 'books' | 'aliases'
 
-export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles', 'pantry', 'books']
+export const COLLECTIONS: Collection[] = ['recipes', 'stores', 'listItems', 'meals', 'productAisles', 'pantry', 'books', 'aliases']
 
 /** Champs communs à tout ce qui se synchronise. */
 export interface BaseRecord {
@@ -136,6 +136,15 @@ export interface ProductAisle extends BaseRecord {
   usedAt: number
 }
 
+/**
+ * Fusion retenue : un produit ajouté sous ce nom va sur la ligne d'un autre, dans toutes les listes
+ * (« crème légère 4 % » sur « Crème »). L'identifiant est la clé du nom absorbé (productKey).
+ */
+export interface ProductAlias extends BaseRecord {
+  name: string
+  into: string
+}
+
 /** Produit qu'on a toujours à la maison : pas coché d'office quand on ajoute une recette aux courses. */
 export interface PantryItem extends BaseRecord {
   name: string
@@ -173,4 +182,5 @@ export interface RecordMap {
   productAisles: ProductAisle
   pantry: PantryItem
   books: Book
+  aliases: ProductAlias
 }

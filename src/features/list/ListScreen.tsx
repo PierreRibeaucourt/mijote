@@ -177,7 +177,7 @@ export function ListScreen({ storeId }: { storeId?: string }) {
       <AddBar store={store} items={items ?? []} onAdded={onAdded} />
 
       <StoreEditor open={editStore} onClose={() => setEditStore(false)} store={store} canDelete={stores.length > 1} />
-      <ItemSheet item={editing} store={store} onClose={() => setEditing(null)} />
+      <ItemSheet item={editing} items={items ?? []} store={store} onClose={() => setEditing(null)} />
 
       <Sheet open={menu} onClose={() => setMenu(false)} title={store.name}>
         <SheetAction

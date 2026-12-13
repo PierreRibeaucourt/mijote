@@ -4,7 +4,7 @@ import { Sheet } from '../../components/Sheet'
 import { flyTo } from '../../components/effects'
 import { toast } from '../../components/toast'
 import { Button, CheckAll, CheckCircle, Overline, cx } from '../../components/ui'
-import { addToList, recipeEntries, type ListEntry } from '../../lib/actions'
+import { addToList, recipeEntries, redirectedText, type ListEntry } from '../../lib/actions'
 import { dayName } from '../../lib/dates'
 import { live } from '../../lib/db'
 import { buzz, softTick } from '../../lib/feedback'
@@ -70,11 +70,16 @@ export function WeekShoppingSheet({
       if (only.size) entries.push(...recipeEntries(r, m.servings ?? r.servings, only))
     }
     const sources = [...document.querySelectorAll<HTMLElement>('[data-week-ing]')].filter((el) => selected.has(el.dataset.weekIng!))
-    const ids = await addToList(store.id, entries)
+    const { ids, redirected } = await addToList(store.id, entries)
     onClose()
     setTimeout(() => flyTo(sources, '[data-tab="liste"]'), 50)
     buzz([10, 40, 10])
-    toast(`${ids.length} article${ids.length > 1 ? 's' : ''} dans la liste ${store.name}`, { label: 'Voir', run: () => navigate('liste') })
+    const more = redirectedText(redirected)
+    toast(
+      `${ids.length} article${ids.length > 1 ? 's' : ''} dans la liste ${store.name}${more ? ` · ${more}` : ''}`,
+      { label: 'Voir', run: () => navigate('liste') },
+      more ? 6500 : undefined,
+    )
   }
 
   return (

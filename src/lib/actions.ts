@@ -1,11 +1,12 @@
 import { defaultAisles, guessAisle } from './aisles'
 import { db, live } from './db'
 import { put, remove } from './data'
+import { combineItems, planAliases, resolveAlias } from './merge'
 import { ensurePantry } from './pantry'
 import { addAmounts, scaleAmount } from './quantity'
 import type { ParsedRecipe } from './recipeParser'
-import { productKey, uid } from './text'
-import type { Aisle, Book, ItemSource, ListItem, Meal, Nutrition, ProductAisle, Recipe, Slot, Store } from './types'
+import { capitalize, productKey, uid } from './text'
+import type { Aisle, Book, ItemSource, ListItem, Meal, Nutrition, ProductAisle, ProductAlias, Recipe, Slot, Store } from './types'
 
 // --- Magasins ---------------------------------------------------------------
 
@@ -100,22 +101,33 @@ function mergeSources(a: ItemSource[] = [], b?: ItemSource): ItemSource[] | unde
   return a.some((s) => s.recipeId === b.recipeId) ? a : [...a, b]
 }
 
+export interface Added {
+  /** Les lignes touchées. */
+  ids: string[]
+  /** Les produits partis sur la ligne où on les avait fusionnés. */
+  redirected: { from: string; into: string }[]
+}
+
 /**
  * Ajoute des articles à la liste d'un magasin.
- * Un produit déjà présent voit sa quantité augmenter au lieu d'être dupliqué.
- * Renvoie les identifiants des lignes touchées.
+ * Un produit déjà présent voit sa quantité augmenter au lieu d'être dupliqué ;
+ * un produit fusionné un jour dans un autre va sur la ligne de celui-ci.
  */
-export async function addToList(storeId: string, entries: ListEntry[]): Promise<string[]> {
+export async function addToList(storeId: string, entries: ListEntry[]): Promise<Added> {
   const store = await db.stores.get(storeId)
-  if (!store) return []
+  if (!store) return { ids: [], redirected: [] }
   const items = await live.items(storeId)
+  const aliases = new Map((await live.aliases()).map((a) => [a.id, a]))
+  const redirected: Added['redirected'] = []
   const memory = new Map((await live.productAisles()).map((p) => [p.id, p]))
   const touched = new Map<string, ListItem>()
   const mem = new Map<string, ProductAisle>()
   const now = Date.now()
 
   for (const e of entries) {
-    const name = e.name.trim()
+    const into = resolveAlias(e.name, aliases)
+    if (into && !redirected.some((r) => productKey(r.from) === productKey(e.name))) redirected.push({ from: e.name.trim(), into })
+    const name = (into ?? e.name).trim()
     const key = productKey(name)
     if (!key) continue
     const same = items.filter((i) => productKey(i.name) === key)
@@ -168,7 +180,14 @@ export async function addToList(storeId: string, entries: ListEntry[]): Promise<
 
   await put('listItems', ...touched.values())
   await put('productAisles', ...mem.values())
-  return [...touched.keys()]
+  return { ids: [...touched.keys()], redirected }
+}
+
+/** « crème légère sur la ligne Crème », pour la notice après un ajout. */
+export function redirectedText(r: Added['redirected']): string {
+  if (!r.length) return ''
+  if (r.length === 1) return `${r[0].from} sur la ligne ${capitalize(r[0].into)}`
+  return `${r.length} produits sur leurs lignes fusionnées`
 }
 
 export async function toggleItem(item: ListItem) {
@@ -181,6 +200,81 @@ export async function updateItem(item: ListItem, changes: Partial<ListItem>) {
   if (changes.aisleId !== undefined || changes.name !== undefined) {
     await put('productAisles', remember(item.storeId, next.name, next.aisleId))
   }
+}
+
+/**
+ * Fusionne des lignes de la liste en une seule, sous le nom choisi : la première garde sa place.
+ * La fusion est retenue : ces produits iront ensuite d'eux-mêmes sur cette ligne.
+ * Renvoie de quoi tout remettre comme avant (« Annuler »).
+ */
+export async function mergeItems(keep: ListItem, others: ListItem[], name = keep.name): Promise<() => Promise<void>> {
+  const before = [keep, ...others]
+  const merged = combineItems({ ...keep, name: name.trim() || keep.name }, others)
+  await put('listItems', merged)
+  await remove('listItems', ...others.map((o) => o.id))
+  await put('productAisles', remember(merged.storeId, merged.name, merged.aisleId))
+  const forget = await rememberMerge(merged.name, before.map((i) => i.name))
+  return async () => {
+    await restoreItems(before)
+    await forget()
+  }
+}
+
+/**
+ * Enregistre la fiche d'un article. Renommé comme une autre ligne de la liste
+ * (même produit, pas encore acheté ou déjà acheté comme lui), il ne fait plus qu'un avec elle.
+ * Renvoie de quoi annuler quand il y a eu fusion.
+ */
+export async function saveItem(item: ListItem, changes: Partial<ListItem>): Promise<(() => Promise<void>) | null> {
+  const next = { ...item, ...changes }
+  const key = productKey(next.name)
+  if (key && key !== productKey(item.name)) {
+    const twins = (await live.items(item.storeId)).filter(
+      (i) => i.id !== item.id && i.checked === item.checked && productKey(i.name) === key,
+    )
+    if (twins.length) {
+      // La ligne existante garde sa place ; le rayon choisi dans la fiche l'emporte s'il a changé.
+      const [first, ...rest] = twins
+      const aisleId = changes.aisleId !== undefined && changes.aisleId !== item.aisleId ? changes.aisleId : first.aisleId
+      // L'article garde son ancien nom dans la fusion : c'est lui qu'il faut retenir.
+      const undo = await mergeItems({ ...first, aisleId }, [...rest, { ...next, name: item.name }], next.name)
+      return async () => {
+        await undo()
+        await restoreItems([item, ...twins])
+      }
+    }
+  }
+  await updateItem(item, changes)
+  return null
+}
+
+/** Retient une fusion. Renvoie de quoi l'oublier. */
+async function rememberMerge(kept: string, names: string[]): Promise<() => Promise<void>> {
+  const existing = await db.aliases.toArray()
+  const plan = planAliases(kept, names, existing)
+  const touched = [...plan.put.map((a) => a.id), ...plan.remove]
+  const prev = existing.filter((a) => touched.includes(a.id) && !a.deleted)
+  await put('aliases', ...plan.put)
+  await remove('aliases', ...plan.remove)
+  return async () => {
+    await remove('aliases', ...touched.filter((id) => !prev.some((a) => a.id === id)))
+    await put('aliases', ...prev)
+  }
+}
+
+/** Les produits qui vont d'eux-mêmes sur une ligne, parce qu'on les y a fusionnés. */
+export async function mergedInto(name: string): Promise<ProductAlias[]> {
+  const key = productKey(name)
+  return (await live.aliases()).filter((a) => productKey(a.into) === key)
+}
+
+/** Oublie une fusion retenue : ce produit retrouvera sa propre ligne. */
+export async function forgetAlias(id: string) {
+  await remove('aliases', id)
+}
+
+export async function restoreAlias(a: ProductAlias) {
+  await put('aliases', { ...a, deleted: undefined })
 }
 
 export async function deleteItems(...ids: string[]) {
