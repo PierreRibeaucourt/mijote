@@ -153,8 +153,13 @@ function gemini(array $user): never
         elseif (($tune['thinking'] ?? null) === 'default') $thinking = [null];
     }
 
+    // L'app abandonne au bout de 2 minutes : le serveur répond avant, quoi qu'il arrive. Le modèle de secours
+    // garde au moins 40 s, car il est lent (une trentaine de secondes pour des calories).
+    $until = microtime(true) + 100;
     $last = 'gemini';
-    foreach ($models as $model) {
+    foreach ($models as $n => $model) {
+        $deadline = $n < count($models) - 1 ? $until - 40 : $until;
+        if ($deadline - microtime(true) < 5) continue;
         $t0 = microtime(true);
         $status = 0;
         $res = '';
@@ -163,19 +168,16 @@ function gemini(array $user): never
             $used = $t;
             $config = ['responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.2];
             if ($t) $config['thinkingConfig'] = $t;
-            [$status, $res] = post_json(
-                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
-                ['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $config],
-                $key,
-            );
+            [$status, $res] = ask_gemini($model, ['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $config], $key, $deadline);
             if ($status !== 400 || $i === count($thinking) - 1) break;
             error_log("mijote gemini: $model refuse " . json_encode($t) . ' ' . substr($res, 0, 300));
         }
         if ($status !== 200) {
             error_log("mijote gemini: $model $status " . substr($res, 0, 500));
             if ($tune) reply(502, ['error' => 'gemini', 'status' => $status, 'detail' => substr($res, 0, 500)]);
-            if ($status === 429) $last = 'quota';
             if ($status === 400 || $status === 403) fail(502, $status === 403 ? 'config' : 'gemini');
+            // Débordé ou muet : ça reviendra dans quelques minutes. Le quota, lui, revient le lendemain.
+            $last = match ($status) { 429 => 'quota', 503, 0 => 'busy', default => 'gemini' };
             continue;
         }
         $data = json_decode($res, true);
@@ -190,7 +192,7 @@ function gemini(array $user): never
         error_log("mijote gemini: $model réponse illisible " . substr($res, 0, 500));
         $last = 'gemini';
     }
-    fail($last === 'quota' ? 429 : 502, $last);
+    fail(['quota' => 429, 'busy' => 503][$last] ?? 502, $last);
 }
 
 /** Dessine le plat d'une recette. Répond l'image (JPEG), ou une erreur : config, quota, image. */
@@ -225,13 +227,15 @@ function recipe_image(array $user): never
         }
         $schema = ['type' => 'OBJECT', 'properties' => ['prompt' => ['type' => 'STRING']], 'required' => ['prompt']];
         $models = config()['gemini_models'] ?? ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+        $until = microtime(true) + 20;
         foreach ([['thinkingLevel' => 'low'], ['thinkingBudget' => 512], null] as $t) {
             $config = ['responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.7];
             if ($t) $config['thinkingConfig'] = $t;
-            [$status, $res] = post_json(
-                "https://generativelanguage.googleapis.com/v1beta/models/{$models[0]}:generateContent",
+            [$status, $res] = ask_gemini(
+                $models[0],
                 ['contents' => [['role' => 'user', 'parts' => [['text' => ($cover ? COVER_PROMPT : IMAGE_PROMPT) . "\n\n" . implode("\n", $lines)]]]], 'generationConfig' => $config],
                 $key,
+                $until,
             );
             if ($status !== 400) break;
         }
@@ -275,8 +279,28 @@ function recipe_image(array $user): never
     exit;
 }
 
+/**
+ * Un appel à un modèle Gemini. Quand il est débordé (503), il répond souvent au deuxième essai, une ou deux
+ * secondes plus tard : on réessaie deux fois avant de l'abandonner, sans dépasser l'heure limite.
+ * @return array{0:int,1:string}
+ */
+function ask_gemini(string $model, array $body, string $key, float $until): array
+{
+    for ($try = 0; ; $try++) {
+        [$status, $res] = post_json(
+            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+            $body,
+            $key,
+            (int) max(5, $until - microtime(true)),
+        );
+        if ($status !== 503 || $try === 2 || $until - microtime(true) < 10) return [$status, $res];
+        error_log("mijote gemini: $model débordé, nouvel essai");
+        sleep($try + 1);
+    }
+}
+
 /** @return array{0:int,1:string} */
-function post_json(string $url, array $body, string $key): array
+function post_json(string $url, array $body, string $key, int $timeout = 120): array
 {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -285,7 +309,7 @@ function post_json(string $url, array $body, string $key): array
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', "x-goog-api-key: $key"],
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_TIMEOUT => 120,
+        CURLOPT_TIMEOUT => $timeout,
     ]);
     $res = curl_exec($ch);
     $status = $res === false ? 0 : (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

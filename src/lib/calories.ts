@@ -40,6 +40,7 @@ const MESSAGES: Record<string, string> = {
   local: 'Connecte-toi à ton compte pour calculer les calories.',
   config: "Le calcul des calories n'est pas encore activé.",
   quota: 'La limite gratuite du jour est atteinte. Réessaie demain.',
+  busy: 'Gemini est débordé en ce moment. Réessaie dans quelques minutes.',
   auth: 'Ta session a expiré. Reconnecte-toi puis réessaie.',
 }
 
